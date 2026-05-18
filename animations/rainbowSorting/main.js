@@ -44,6 +44,7 @@ class AudioManager {
         const chordProgression = [
             // [110.00, 130.81, 164.81, 196.00], // Am7 texture (A2, C3, E3, G3)
             // [87.31,  130.81, 174.61, 218.27], // Fmaj7 texture (F2, C3, F3, A3)
+            // [130.81, 164.81, 196.00, 261.63]  // Cmaj7 texture (C3, E3, G3, C4)
             [10.11, 20.22, 30.33, 40.44], // Am7 texture (A2, C3, E3, G3)
             [10.11, 20.22, 30.33, 40.44], // Fmaj7 texture (F2, C3, F3, A3)
             [10.11, 20.22, 30.33, 40.44]  // Cmaj7 texture (C3, E3, G3, C4)
