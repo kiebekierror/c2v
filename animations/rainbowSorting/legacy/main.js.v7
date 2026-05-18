@@ -1,0 +1,460 @@
+// --- Configuration Constants ---
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('start-btn');
+const statusText = document.getElementById('status');
+
+const FPS = 60;
+const BAR_HEIGHT = 4;        
+const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); // ~383 elements
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
+const MID_X = CANVAS_WIDTH / 2;
+
+const INTRO_DURATION = 2.0;
+const HOLD_DURATION = 3.0;   
+const OUTRO_DURATION = 0.8;
+
+// --- 1. Audio Engine Manager (Continuous Synth Melody) ---
+class AudioManager {
+    constructor() {
+        this.audioCtx = null;
+        this.mainGainNode = null;
+        this.oscillator = null;
+        this.isPlaying = false;
+    }
+
+    init() {
+        if (this.audioCtx) return;
+        this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        this.mainGainNode = this.audioCtx.createGain();
+        
+        // Massive volume boost (Gain factor 5.0) locked for YouTube loudness standard
+        this.mainGainNode.gain.setValueAtTime(5.0, this.audioCtx.currentTime);
+        this.mainGainNode.connect(this.audioCtx.destination);
+    }
+
+    startMelody() {
+        this.init();
+        if (this.isPlaying) return;
+
+        this.oscillator = this.audioCtx.createOscillator();
+        this.oscillator.type = 'sine'; // Super soft ambient tone wave
+        this.oscillator.frequency.setValueAtTime(55, this.audioCtx.currentTime); // Low-frequency start (A1 note)
+        this.oscillator.connect(this.mainGainNode);
+        this.oscillator.start();
+        this.isPlaying = true;
+    }
+
+    updateMelody(frameCount, progress) {
+        if (!this.isPlaying || !this.oscillator) return;
+        
+        // Generate a continuous, smooth sci-fi ambient wind melody using sine modulation
+        const now = this.audioCtx.currentTime;
+        const baseFreq = 45 + Math.sin(frameCount * 0.02) * 15; // Low bass foundation (45Hz - 60Hz)
+        const melodyMod = Math.sin(frameCount * 0.05) * Math.cos(frameCount * 0.01) * 20;
+        const finalFreq = baseFreq + melodyMod + (progress * 15); // Gently scales up near the end
+
+        this.oscillator.frequency.setTargetAtTime(finalFreq, now, 0.1);
+    }
+
+    stopMelody() {
+        if (!this.isPlaying || !this.oscillator) return;
+        try {
+            this.oscillator.stop();
+            this.oscillator.disconnect();
+        } catch (e) {
+            // Safe fallback container
+        }
+        this.oscillator = null;
+        this.isPlaying = false;
+    }
+}
+
+// --- 2. Particle & Mesh Background System (Full-screen Wall) ---
+class ParticleSystem {
+    constructor(width, height) {
+        this.width = width;
+        this.height = height;
+        this.gridLines = [];
+        this.particles = [];
+        this.maxParticles = 50;
+        this.initGrid();
+    }
+
+    initGrid() {
+        this.gridLines = [];
+        for (let i = 0; i < this.width; i += 100) {
+            this.gridLines.push({ x1: i, y1: 0, x2: i, y2: this.height, alpha: 0.05 });
+        }
+        for (let j = 0; j < this.height; j += 100) {
+            this.gridLines.push({ x1: 0, y1: j, x2: this.width, y2: j, alpha: 0.05 });
+        }
+    }
+
+    spawnParticle() {
+        if (this.particles.length > this.maxParticles) return;
+        if (Math.random() >= 0.5) return;
+
+        const isVertical = Math.random() > 0.5;
+        const x = Math.floor(Math.random() * (this.width / 100)) * 100;
+        const y = Math.floor(Math.random() * (this.height / 100)) * 100;
+
+        this.particles.push({
+            x: x, y: y,
+            vx: isVertical ? 0 : (Math.random() > 0.5 ? 5 : -5),
+            vy: isVertical ? (Math.random() > 0.5 ? 5 : -5) : 0,
+            hue: Math.random() > 0.5 ? 190 : 310, 
+            life: Math.random() * 120 + 60,
+            maxLife: Math.random() * 120 + 60
+        });
+    }
+
+    updateAndRender(context) {
+        // Draw standard deep cyber control wall base
+        context.fillStyle = '#05050b';
+        context.fillRect(0, 0, this.width, this.height);
+
+        // Render static cyber grid lines
+        context.lineWidth = 1;
+        for (let i = 0; i < this.gridLines.length; i++) {
+            const line = this.gridLines[i];
+            context.strokeStyle = `rgba(40, 50, 90, ${line.alpha})`;
+            context.beginPath();
+            context.moveTo(line.x1, line.y1);
+            context.lineTo(line.x2, line.y2);
+            context.stroke();
+        }
+
+        // Spawn and simulate full-screen flowing particles
+        this.spawnParticle();
+        
+        // High performance reverse loop for safe memory eviction inside array iteration
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            p.x += p.vx;
+            p.y += p.vy;
+            p.life--;
+
+            if (p.life <= 0) {
+                this.particles.splice(i, 1);
+                continue;
+            }
+
+            const gradient = context.createLinearGradient(p.x, p.y, p.x - p.vx * 6, p.y - p.vy * 6);
+            gradient.addColorStop(0, `hsla(${p.hue}, 100%, 75%, ${p.life / p.maxLife})`);
+            gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`);
+
+            context.lineWidth = 2.5;
+            context.strokeStyle = gradient;
+            context.beginPath();
+            context.moveTo(p.x, p.y);
+            context.lineTo(p.x - p.vx * 18, p.y - p.vy * 18);
+            context.stroke();
+        }
+    }
+}
+
+// --- 3. Sorting Execution Engine (One-Shot Precalculations, Swap Log Architecture) ---
+class SortingEngine {
+    constructor(totalElements) {
+        this.totalElements = totalElements;
+        this.initialArray = [];
+        this.snapshots = [];
+    }
+
+    generateShuffledData() {
+        this.initialArray = Array.from({ length: this.totalElements }, (_, i) => i);
+        for (let i = this.initialArray.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [this.initialArray[i], this.initialArray[j]] = [this.initialArray[j], this.initialArray[i]];
+        }
+    }
+
+    precalculateTraces() {
+        this.generateShuffledData();
+        this.snapshots = [];
+
+        const arrQuick = [...this.initialArray];
+        const arrHeap = [...this.initialArray];
+        
+        const quickStates = [];
+        const heapStates = [];
+
+        // 1. QuickSort Trace Logs Generator
+        const quickSort = (arr, low, high) => {
+            if (low < high) {
+                let pIdx = partition(arr, low, high);
+                quickSort(arr, low, pIdx - 1);
+                quickSort(arr, pIdx + 1, high);
+            }
+        };
+        const partition = (arr, low, high) => {
+            let pivot = arr[high];
+            let i = low - 1;
+            for (let j = low; j < high; j++) {
+                if (arr[j] < pivot) {
+                    i++;
+                    [arr[i], arr[j]] = [arr[j], arr[i]];
+                    quickStates.push([...arr]);
+                }
+            }
+            [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+            quickStates.push([...arr]);
+            return i + 1;
+        };
+        quickSort(arrQuick, 0, arrQuick.length - 1);
+
+        // 2. HeapSort Trace Logs Generator
+        const heapSort = (arr) => {
+            let n = arr.length;
+            for (let i = Math.floor(n / 2) - 1; i >= 0; i--) heapify(arr, n, i);
+            for (let i = n - 1; i > 0; i--) {
+                [arr[0], arr[i]] = [arr[i], arr[0]];
+                heapStates.push([...arr]);
+                heapify(arr, i, 0);
+            }
+        };
+        const heapify = (arr, n, i) => {
+            let largest = i;
+            let l = 2 * i + 1;
+            let r = 2 * i + 2;
+            if (l < n && arr[l] > arr[largest]) largest = l;
+            if (r < n && arr[r] > arr[largest]) largest = r;
+            if (largest !== i) {
+                [arr[i], arr[largest]] = [arr[largest], arr[i]];
+                heapStates.push([...arr]);
+                heapify(arr, n, largest);
+            }
+        };
+        heapSort(arrHeap);
+
+        // Synchronize and package steps sequentially to match timeline playback frames
+        const totalFrames = Math.max(quickStates.length, heapStates.length);
+        for (let i = 0; i < totalFrames; i++) {
+            const qSnap = quickStates[i] || quickStates[quickStates.length - 1];
+            const hSnap = heapStates[i] || heapStates[heapStates.length - 1];
+            this.snapshots.push({ left: qSnap, right: hSnap });
+        }
+        
+        this.quickTotalSteps = quickStates.length;
+        this.heapTotalSteps = heapStates.length;
+    }
+}
+
+// --- 4. Main Visualizer Application Module ---
+class VisualizerApp {
+    constructor() {
+        this.audio = new AudioManager();
+        this.background = new ParticleSystem(CANVAS_WIDTH, CANVAS_HEIGHT);
+        this.engine = new SortingEngine(TOTAL_ELEMENTS);
+
+        this.timelineState = "INTRO"; 
+        this.currentTimelineTime = 0;
+        this.sortingFrameIndex = 0;
+        this.rainbowOffset = 0;
+        this.frameCount = 0;
+
+        this.recordedChunks = [];
+        this.mediaRecorder = null;
+    }
+
+    drawGlowText(text, x, y, fontSize, fontStyle, glowColor, textColor = "#ffffff") {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = glowColor;
+        ctx.fillStyle = textColor;
+        ctx.fillText(text, x, y);
+        ctx.fillText(text, x, y); 
+        ctx.restore();
+    }
+
+    render() {
+        // =====================================================================
+        // LAYER 1: Full-Screen Moving Rainbow Turbulent River Flow
+        // =====================================================================
+        this.rainbowOffset += 4.5;
+        for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+            const yCoord = 280 + idx * 3.7;
+            const targetHue = (idx / TOTAL_ELEMENTS) * 280 + this.rainbowOffset;
+            ctx.fillStyle = `hsl(${targetHue % 360}, 100%, 50%)`;
+            ctx.fillRect(0, yCoord, CANVAS_WIDTH, BAR_HEIGHT);
+        }
+
+        // =====================================================================
+        // LAYER 2: Cyber Black Core Wall Overlay (With Mesh Grid + Particles)
+        // =====================================================================
+        // We utilize an offscreen composition mapping pattern to mask our layers elegantly
+        const tempCanvas = document.createElement('canvas');
+        tempCanvas.width = CANVAS_WIDTH;
+        tempCanvas.height = CANVAS_HEIGHT;
+        const tempCtx = tempCanvas.getContext('2d');
+
+        // Draw background mesh structures natively on the temporary canvas
+        this.background.updateAndRender(tempCtx);
+
+        // =====================================================================
+        // LAYER 3: Opaque Cover Pass (Fills Solid Walls, Keeping Window Channels Open)
+        // =====================================================================
+        if (this.timelineState === "SORTING" || this.timelineState === "HOLD") {
+            const opIdx = Math.min(this.sortingFrameIndex, this.engine.snapshots.length - 1);
+            const op = this.engine.snapshots[opIdx];
+            
+            tempCtx.fillStyle = '#05050b';
+
+            for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+                const yCoord = 280 + idx * 3.7;
+                const maxBarWidth = 460;
+
+                // Left Solid Mask Rules (Covers inverse area of Quick Sort Bars)
+                const qVal = op.left[idx];
+                const qWidth = ((qVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+                tempCtx.fillRect(MID_X - qWidth, yCoord, qWidth, BAR_HEIGHT);
+
+                // Right Solid Mask Rules (Covers inverse area of Heap Sort Bars)
+                const hVal = op.right[idx];
+                const hWidth = ((hVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+                tempCtx.fillRect(MID_X, yCoord, hWidth, BAR_HEIGHT);
+            }
+        }
+
+        // Apply our composited cyber background wall perfectly on top of the raw underlying rainbow river
+        ctx.drawImage(tempCanvas, 0, 0);
+
+        // =====================================================================
+        // LAYER 4: Static Graphic Interfaces & HUD Elements Tracking
+        // =====================================================================
+        if (this.timelineState === "INTRO") {
+            this.drawGlowText("Sorting Visualizer", MID_X, 120, 24, "300", "rgba(0,0,0,0)", "#666688");
+            this.drawGlowText("Quick Sort vs Heap Sort", MID_X, 160, 18, "400", "rgba(0,0,0,0)", "#444466");
+            this.drawGlowText("QUICK", MID_X, 830, 95, "bold", "#ff2a5f");
+            this.drawGlowText("VS", MID_X, 960, 45, "italic", "#a020f0");
+            this.drawGlowText("HEAP", MID_X, 1090, 95, "bold", "#00f0ff");
+
+            this.currentTimelineTime += 1 / FPS;
+            if (this.currentTimelineTime >= INTRO_DURATION) {
+                this.timelineState = "SORTING";
+                this.currentTimelineTime = 0;
+                this.audio.startMelody();
+            }
+        } 
+        else if (this.timelineState === "SORTING" || this.timelineState === "HOLD") {
+            ctx.strokeStyle = "rgba(255,255,255,0.15)";
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(MID_X, 280); ctx.lineTo(MID_X, 1700); ctx.stroke();
+
+            this.drawGlowText("SORTING VISUALIZER", MID_X, 120, 36, "bold", "#a020f0");
+            this.drawGlowText("QUICK SORT   vs   HEAP SORT", MID_X, 180, 20, "bold", "rgba(0,0,0,0)", "#8888aa");
+            this.drawGlowText("QUICK SORT", 260, 250, 24, "bold", "#ff2a5f", "#ff5588");
+            this.drawGlowText("HEAP SORT", 820, 250, 24, "bold", "#00f0ff", "#55ffff");
+            this.drawGlowText("VS", MID_X, 960, 22, "bold", "#ffffff");
+            this.drawGlowText("Comparing algorithms...", 280, 1750, 18, "400", "rgba(0,0,0,0)", "#00f0ff");
+            this.drawGlowText(`${TOTAL_ELEMENTS} elements per side`, 800, 1750, 18, "400", "rgba(0,0,0,0)", "#ff2a5f");
+
+            if (this.timelineState === "SORTING") {
+                let stepsPerFrame = 2;
+                if (this.sortingFrameIndex > this.engine.quickTotalSteps || this.sortingFrameIndex > this.engine.heapTotalSteps) {
+                    stepsPerFrame = 8; // Turbo sync scaling acceleration
+                }
+                
+                this.sortingFrameIndex += stepsPerFrame;
+                
+                // Track current sorting completion percentage to safely modulate music pitch
+                const progress = Math.min(this.sortingFrameIndex / this.engine.snapshots.length, 1.0);
+                this.audio.updateMelody(this.frameCount, progress);
+
+                if (this.sortingFrameIndex >= this.engine.snapshots.length) {
+                    this.timelineState = "HOLD";
+                    this.currentTimelineTime = 0;
+                }
+            } else if (this.timelineState === "HOLD") {
+                this.currentTimelineTime += 1 / FPS;
+                if (this.currentTimelineTime >= HOLD_DURATION) {
+                    this.timelineState = "OUTRO";
+                    this.currentTimelineTime = 0;
+                    this.audio.stopMelody();
+                }
+            }
+        } 
+        else if (this.timelineState === "OUTRO") {
+            this.drawGlowText("THANKS", MID_X, 820, 90, "bold", "#00f0ff");
+            this.drawGlowText("FOR", MID_X, 960, 60, "bold", "#a020f0");
+            this.drawGlowText("WATCHING", MID_X, 1100, 90, "bold", "#ff2a5f");
+
+            this.currentTimelineTime += 1 / FPS;
+            if (this.currentTimelineTime >= OUTRO_DURATION) {
+                this.timelineState = "FINISHED";
+                if (this.mediaRecorder && this.mediaRecorder.state !== "inactive") {
+                    this.mediaRecorder.stop();
+                }
+                statusText.innerText = "Export Complete!";
+                startBtn.disabled = false;
+                cancelAnimationFrame(this.animationFrameId);
+                return;
+            }
+        }
+
+        this.frameCount++;
+        if (this.timelineState !== "FINISHED") {
+            this.animationFrameId = requestAnimationFrame(() => this.render());
+        }
+    }
+
+    start() {
+        startBtn.disabled = true;
+        statusText.innerText = "Processing & Recording Pure 60 FPS Streams...";
+
+        this.engine.precalculateTraces();
+        
+        this.timelineState = "INTRO";
+        this.currentTimelineTime = 0;
+        this.sortingFrameIndex = 0;
+        this.frameCount = 0;
+        this.recordedChunks = [];
+
+        const stream = canvas.captureStream(FPS);
+        this.audio.init();
+        
+        if (this.audio.audioCtx) {
+            const audioDestination = this.audio.audioCtx.createMediaStreamDestination();
+            this.audio.mainGainNode.connect(audioDestination);
+            stream.addTrack(audioDestination.stream.getAudioTracks()[0]);
+        }
+
+        try {
+            this.mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm; codecs=vp9' });
+        } catch (e) {
+            this.mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+        }
+
+        this.mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) this.recordedChunks.push(e.data);
+        };
+
+        this.mediaRecorder.onstop = () => {
+            const blob = new Blob(this.recordedChunks, { type: 'video/mp4' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Sorting_Visualizer_Perfect_${Date.now()}.mp4`;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+            }, 100);
+        };
+
+        this.mediaRecorder.start();
+        if (this.animationFrameId) cancelAnimationFrame(this.animationFrameId);
+        this.render();
+    }
+}
+
+// --- Initialize App Trigger Engine ---
+const app = new VisualizerApp();
+startBtn.addEventListener('click', () => app.start());
+

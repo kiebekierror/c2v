@@ -1,0 +1,352 @@
+// --- Configuration Constants ---
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('start-btn');
+const statusText = document.getElementById('status');
+
+const FPS = 60;
+const BAR_HEIGHT = 4;        // Rainbow segment height
+const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); // ~383 elements
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
+const MID_X = CANVAS_WIDTH / 2;
+
+// --- Timeline Settings (Seconds) ---
+const INTRO_DURATION = 2.0;
+const HOLD_DURATION = 3.0;   // Wait 3 seconds after sorting completes
+const OUTRO_DURATION = 0.8;
+
+// --- Global State Variables ---
+let currentTimelineTime = 0;
+let timelineState = "INTRO"; // INTRO, SORTING, HOLD, OUTRO, FINISHED
+let animationFrameId = null;
+let rainbowOffset = 0;
+
+// Media Recorder variables
+let mediaRecorder = null;
+let recordedChunks = [];
+
+// --- Circuit Background Grid Generation ---
+const gridLines = [];
+function initBackgroundGrid() {
+    for (let i = 0; i < CANVAS_WIDTH; i += 100) {
+        gridLines.push({ x1: i, y1: 0, x2: i, y2: CANVAS_HEIGHT, alpha: 0.05 });
+    }
+    for (let j = 0; j < CANVAS_HEIGHT; j += 100) {
+        gridLines.push({ x1: 0, y1: j, x2: CANVAS_WIDTH, y2: j, alpha: 0.05 });
+    }
+}
+
+const particles = [];
+function spawnParticle() {
+    if (particles.length > 50) return;
+    const isVertical = Math.random() > 0.5;
+    let x = Math.floor(Math.random() * (CANVAS_WIDTH / 100)) * 100;
+    let y = Math.floor(Math.random() * (CANVAS_HEIGHT / 100)) * 100;
+    particles.push({
+        x: x, y: y,
+        vx: isVertical ? 0 : (Math.random() > 0.5 ? 5 : -5),
+        vy: isVertical ? (Math.random() > 0.5 ? 5 : -5) : 0,
+        length: Math.random() * 120 + 60,
+        hue: Math.random() > 0.5 ? 190 : 310, // Cyan or Purple-pink
+        life: Math.random() * 120 + 60
+    });
+}
+
+// --- Algorithm Visualization States ---
+let leftData = [];
+let rightData = [];
+let quickSnapshots = [];
+let cocktailSnapshots = [];
+let sortingFrameIndex = 0;
+
+function initData() {
+    leftData = [];
+    for (let i = 0; i < TOTAL_ELEMENTS; i++) {
+        leftData.push(i);
+    }
+    // Shuffle data randomly
+    for (let i = leftData.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [leftData[i], leftData[j]] = [leftData[j], leftData[i]];
+    }
+    rightData = [...leftData]; // Identical start array for fair comparison
+}
+
+// --- Algorithm Trace Generators ---
+function precalculateSorts() {
+    quickSnapshots = [];
+    cocktailSnapshots = [];
+    
+    let arrQuick = [...leftData];
+    let arrCocktail = [...rightData];
+
+    // 1. QuickSort Trace
+    function quickSortTrace(arr, low, high) {
+        if (low < high) {
+            let pIdx = partition(arr, low, high);
+            quickSortTrace(arr, low, pIdx - 1);
+            quickSortTrace(arr, pIdx + 1, high);
+        }
+    }
+    function partition(arr, low, high) {
+        let pivot = arr[high];
+        let i = low - 1;
+        for (let j = low; j < high; j++) {
+            if (arr[j] < pivot) {
+                i++;
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+                quickSnapshots.push([...arr]);
+            }
+        }
+        [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+        quickSnapshots.push([...arr]);
+        return i + 1;
+    }
+    quickSortTrace(arrQuick, 0, arrQuick.length - 1);
+
+    // 2. Cocktail Shaker Sort Trace (Bidirectional Bubble Sort - Much Faster)
+    let start = 0;
+    let end = arrCocktail.length - 1;
+    let swapped = true;
+    while (swapped) {
+        swapped = false;
+        for (let i = start; i < end; ++i) {
+            if (arrCocktail[i] > arrCocktail[i + 1]) {
+                [arrCocktail[i], arrCocktail[i + 1]] = [arrCocktail[i + 1], arrCocktail[i]];
+                swapped = true;
+                cocktailSnapshots.push([...arrCocktail]);
+            }
+        }
+        if (!swapped) break;
+        swapped = false;
+        end--;
+        for (let i = end - 1; i >= start; --i) {
+            if (arrCocktail[i] > arrCocktail[i + 1]) {
+                [arrCocktail[i], arrCocktail[i + 1]] = [arrCocktail[i + 1], arrCocktail[i]];
+                swapped = true;
+                cocktailSnapshots.push([...arrCocktail]);
+            }
+        }
+        start++;
+    }
+}
+
+// --- Text Glow UI Renderer Helper ---
+function drawGlowText(text, x, y, fontSize, fontStyle, glowColor, textColor = "#ffffff") {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = glowColor;
+    ctx.fillStyle = textColor;
+    ctx.fillText(text, x, y);
+    ctx.fillText(text, x, y); 
+    ctx.restore();
+}
+
+// --- Rendering Loop Engine ---
+function updateAndRender() {
+    // 1. Draw Tech Background Grid & Particles
+    ctx.fillStyle = '#05050b';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    ctx.lineWidth = 1;
+    gridLines.forEach(line => {
+        ctx.strokeStyle = `rgba(40, 50, 90, ${line.alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(line.x1, line.y1);
+        ctx.lineTo(line.x2, line.y2);
+        ctx.stroke();
+    });
+
+    if (Math.random() < 0.5) spawnParticle();
+    particles.forEach((p, idx) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+        
+        let gradient = ctx.createLinearGradient(p.x, p.y, p.x - p.vx*6, p.y - p.vy*6);
+        gradient.addColorStop(0, `hsla(${p.hue}, 100%, 75%, ${p.life / 150})`);
+        gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`);
+        
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = gradient;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 18, p.y - p.vy * 18);
+        ctx.stroke();
+
+        if (p.life <= 0) particles.splice(idx, 1);
+    });
+
+    // 2. High-speed Turbulent Rainbow Flow Movement
+    rainbowOffset += 4.5; // Fast turbulent flow speed
+
+    // 3. Main Timeline State Manager
+    if (timelineState === "INTRO") {
+        drawGlowText("Sorting Visualizer", MID_X, 120, 24, "300", "rgba(0,0,0,0)", "#666688");
+        drawGlowText("Quick Sort vs Cocktail Sort", MID_X, 160, 18, "400", "rgba(0,0,0,0)", "#444466");
+
+        drawGlowText("QUICK", MID_X, 830, 95, "bold", "#ff2a5f");
+        drawGlowText("VS", MID_X, 960, 45, "italic", "#a020f0");
+        drawGlowText("COCKTAIL", MID_X, 1090, 95, "bold", "#00f0ff");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= INTRO_DURATION) {
+            timelineState = "SORTING";
+            currentTimelineTime = 0;
+        }
+    } 
+    else if (timelineState === "SORTING" || timelineState === "HOLD") {
+        // UI Layout Elements
+        drawGlowText("SORTING VISUALIZER", MID_X, 120, 36, "bold", "#a020f0");
+        drawGlowText("QUICK SORT   vs   COCKTAIL SORT", MID_X, 180, 20, "bold", "rgba(0,0,0,0)", "#8888aa");
+        drawGlowText("QUICK SORT", 260, 250, 24, "bold", "#ff2a5f", "#ff5588");
+        drawGlowText("COCKTAIL SORT", 820, 250, 24, "bold", "#00f0ff", "#55ffff");
+        drawGlowText("VS", MID_X, 960, 22, "bold", "#ffffff");
+        drawGlowText("Comparing algorithms...", 280, 1750, 18, "400", "rgba(0,0,0,0)", "#00f0ff");
+        drawGlowText(`${TOTAL_ELEMENTS} elements per side`, 800, 1750, 18, "400", "rgba(0,0,0,0)", "#ff2a5f");
+
+        ctx.strokeStyle = "rgba(255,255,255,0.15)";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(MID_X, 280); ctx.lineTo(MID_X, 1700); ctx.stroke();
+
+        // Fetch current snapshots or hold at the last frame if done
+        let qIdx = Math.min(sortingFrameIndex, quickSnapshots.length - 1);
+        let cIdx = Math.min(sortingFrameIndex, cocktailSnapshots.length - 1);
+        
+        let qArr = quickSnapshots[qIdx];
+        let cArr = cocktailSnapshots[cIdx];
+
+        // --- Offscreen Masking Trick: Reveal Flowing Rainbow without Blocking Particles ---
+        // Create an offscreen/temporary pass for masks
+        ctx.save();
+        
+        // Loop and render the actual Rainbow Bars based on Array State
+        for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+            let yCoord = 280 + idx * 3.7;
+            let maxBarWidth = 460;
+
+            // Render Left Side (Quick Sort)
+            let qVal = qArr[idx];
+            let qWidth = ((qVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            let qHue = (qVal / TOTAL_ELEMENTS) * 280 + rainbowOffset;
+            ctx.fillStyle = `hsl(${qHue % 360}, 100%, 50%)`;
+            ctx.fillRect(MID_X - qWidth, yCoord, qWidth, BAR_HEIGHT);
+
+            // Render Right Side (Cocktail Sort)
+            let cVal = cArr[idx];
+            let cWidth = ((cVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            let cHue = (cVal / TOTAL_ELEMENTS) * 280 + rainbowOffset;
+            ctx.fillStyle = `hsl(${cHue % 360}, 100%, 50%)`;
+            ctx.fillRect(MID_X, yCoord, cWidth, BAR_HEIGHT);
+        }
+
+        // Apply Destination-Out to erase the inverse space of bars, allowing backgrounds to show through
+        ctx.globalCompositeOperation = "destination-out";
+        
+        // Cut out the inverted windows so lines/grid behind are preserved
+        for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+            let yCoord = 280 + idx * 3.7;
+            let maxBarWidth = 460;
+
+            let qWidth = ((qArr[idx] + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            ctx.fillRect(MID_X - maxBarWidth - 50, yCoord, maxBarWidth - qWidth + 50, BAR_HEIGHT);
+
+            let cWidth = ((cArr[idx] + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            ctx.fillRect(MID_X + cWidth, yCoord, maxBarWidth - cWidth + 50, BAR_HEIGHT);
+        }
+        ctx.restore(); // Restore normal blending operation mode
+
+        // Handle Timing Transitions
+        if (timelineState === "SORTING") {
+            // Adaptive pacing: Scales execution speed if one finishes earlier than the other
+            let stepsPerFrame = 2;
+            if (sortingFrameIndex > quickSnapshots.length || sortingFrameIndex > cocktailSnapshots.length) {
+                stepsPerFrame = 8; // Turbo boost to catch up
+            }
+            sortingFrameIndex += stepsPerFrame;
+
+            if (sortingFrameIndex >= quickSnapshots.length && sortingFrameIndex >= cocktailSnapshots.length) {
+                timelineState = "HOLD";
+                currentTimelineTime = 0;
+            }
+        } else if (timelineState === "HOLD") {
+            currentTimelineTime += 1 / FPS;
+            if (currentTimelineTime >= HOLD_DURATION) {
+                timelineState = "OUTRO";
+                currentTimelineTime = 0;
+            }
+        }
+    } 
+    else if (timelineState === "OUTRO") {
+        drawGlowText("THANKS", MID_X, 820, 90, "bold", "#00f0ff");
+        drawGlowText("FOR", MID_X, 960, 60, "bold", "#a020f0");
+        drawGlowText("WATCHING", MID_X, 1100, 90, "bold", "#ff2a5f");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= OUTRO_DURATION) {
+            timelineState = "FINISHED";
+            if (mediaRecorder && mediaRecorder.state !== "inactive") {
+                mediaRecorder.stop();
+            }
+            statusText.innerText = "Export Complete! Video saved.";
+            startBtn.disabled = false;
+            cancelAnimationFrame(animationFrameId);
+            return;
+        }
+    }
+
+    if (timelineState !== "FINISHED") {
+        animationFrameId = requestAnimationFrame(updateAndRender);
+    }
+}
+
+// --- Video Capture Trigger Configuration ---
+startBtn.addEventListener('click', () => {
+    startBtn.disabled = true;
+    statusText.innerText = "Recording Output (60 FPS)...";
+    
+    initData();
+    precalculateSorts();
+    sortingFrameIndex = 0;
+    currentTimelineTime = 0;
+    timelineState = "INTRO";
+    recordedChunks = [];
+
+    const stream = canvas.captureStream(FPS);
+    const options = { mimeType: 'video/webm; codecs=vp9' };
+    try {
+        mediaRecorder = new MediaRecorder(stream, options);
+    } catch (e) {
+        mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    }
+
+    mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) recordedChunks.push(event.data);
+    };
+
+    mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Sorting_Visualizer_${Date.now()}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+        }, 100);
+    };
+
+    mediaRecorder.start();
+    if (animationFrameId) cancelAnimationFrame(animationFrameId);
+    updateAndRender();
+});
+
+// Run asset configurations on entry
+initBackgroundGrid();
+

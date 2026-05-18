@@ -1,0 +1,410 @@
+// chatgpt not good
+
+// --- Configuration Constants ---
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('start-btn');
+const statusText = document.getElementById('status');
+
+const FPS = 60;
+const BAR_HEIGHT = 4;        
+const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); // ~383 elements
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
+const MID_X = CANVAS_WIDTH / 2;
+
+// --- Timeline Settings ---
+const INTRO_DURATION = 2.0;
+const HOLD_DURATION = 3.0;   
+const OUTRO_DURATION = 0.8;
+
+// --- Global States ---
+let currentTimelineTime = 0;
+let timelineState = "INTRO"; 
+let animationFrameId = null;
+let rainbowOffset = 0;
+let frameCount = 0;
+let isTurboBoosting = false;
+
+let mediaRecorder = null;
+let recordedChunks = [];
+
+// --- Web Audio API (Optimized Synth Pool) ---
+let audioCtx = null;
+let mainGainNode = null;
+
+function initAudio() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    mainGainNode = audioCtx.createGain();
+    // YouTube high volume boost (Gain factor 5.0)
+    mainGainNode.gain.setValueAtTime(5.0, audioCtx.currentTime);
+    mainGainNode.connect(audioCtx.destination);
+}
+
+function playSoftLightsaberTone(value) {
+    if (!audioCtx || audioCtx.state === 'suspended') return;
+    
+    // Low-frequency cozy wind/lightsaber hum (90Hz - 210Hz)
+    const frequency = 90 + (value / TOTAL_ELEMENTS) * 120;
+    
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+    
+    // Sine wave is the softest, purist waveform (sounds like gentle wind/hum)
+    osc.type = 'sine'; 
+    osc.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+    
+    // Smooth audio envelope to eliminate clicking/popping noise
+    gainNode.gain.setValueAtTime(0.001, audioCtx.currentTime);
+    gainNode.gain.linearRampToValueAtTime(0.2, audioCtx.currentTime + 0.01);
+    gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.06);
+    
+    osc.connect(gainNode);
+    gainNode.connect(mainGainNode);
+    
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.07);
+}
+
+// --- Static Offscreen Background Canvas (Optimization) ---
+let bgCanvas = null;
+function initStaticBackground() {
+    bgCanvas = document.createElement('canvas');
+    bgCanvas.width = CANVAS_WIDTH;
+    bgCanvas.height = CANVAS_HEIGHT;
+    const bgCtx = bgCanvas.getContext('2d');
+    
+    // Draw 100x100 Circuit Grid Lines once
+    bgCtx.lineWidth = 1;
+    bgCtx.strokeStyle = 'rgba(40, 45, 70, 0.25)';
+    for (let i = 0; i < CANVAS_WIDTH; i += 100) {
+        bgCtx.beginPath(); bgCtx.moveTo(i, 0); bgCtx.lineTo(i, CANVAS_HEIGHT); bgCtx.stroke();
+    }
+    for (let j = 0; j < CANVAS_HEIGHT; j += 100) {
+        bgCtx.beginPath(); bgCtx.moveTo(0, j); bgCtx.lineTo(CANVAS_WIDTH, j); bgCtx.stroke();
+    }
+}
+
+// --- Particles System (Optimized Memory Allocation) ---
+const particles = [];
+function updateAndDrawParticles() {
+    if (particles.length < 40 && Math.random() < 0.4) {
+        const isVertical = Math.random() > 0.5;
+        particles.push({
+            x: Math.floor(Math.random() * (CANVAS_WIDTH / 100)) * 100,
+            y: Math.floor(Math.random() * (CANVAS_HEIGHT / 100)) * 100,
+            vx: isVertical ? 0 : (Math.random() > 0.5 ? 6 : -6),
+            vy: isVertical ? (Math.random() > 0.5 ? 6 : -6) : 0,
+            hue: Math.random() > 0.5 ? 195 : 300, // Cyan or Soft Purple
+            life: 100
+        });
+    }
+
+    // Backwards loop safely allows array splicing inside iteration
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+
+        if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+        }
+
+        let gradient = ctx.createLinearGradient(p.x, p.y, p.x - p.vx * 5, p.y - p.vy * 5);
+        gradient.addColorStop(0, `hsla(${p.hue}, 100%, 75%, ${p.life / 100})`);
+        gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`);
+
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = gradient;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 12, p.y - p.vy * 12);
+        ctx.stroke();
+    }
+}
+
+// --- Ultra-lightweight Swap Log Architecture ---
+let initialArray = [];
+let quickHistory = []; // Stores only index swaps: {i, j, valI, valJ}
+let heapHistory = [];
+let sortingFrameIndex = 0;
+
+function initData() {
+    initialArray = Array.from({length: TOTAL_ELEMENTS}, (_, i) => i);
+    for (let i = initialArray.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [initialArray[i], initialArray[j]] = [initialArray[j], initialArray[i]];
+    }
+}
+
+function precalculateSorts() {
+    quickHistory = [];
+    heapHistory = [];
+    
+    let arrQuick = [...initialArray];
+    let arrHeap = [...initialArray];
+
+    // QuickSort Trace Generator
+    function quickSort(arr, low, high) {
+        if (low < high) {
+            let pIdx = partition(arr, low, high);
+            quickSort(arr, low, pIdx - 1);
+            quickSort(arr, pIdx + 1, high);
+        }
+    }
+    function partition(arr, low, high) {
+        let pivot = arr[high];
+        let i = low - 1;
+        for (let j = low; j < high; j++) {
+            if (arr[j] < pivot) {
+                i++;
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+                quickHistory.push({i, j, valI: arr[i], valJ: arr[j], activeVal: arr[i]});
+            }
+        }
+        [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+        quickHistory.push({i: i + 1, j: high, valI: arr[i + 1], valJ: arr[high], activeVal: arr[i + 1]});
+        return i + 1;
+    }
+    quickSort(arrQuick, 0, arrQuick.length - 1);
+
+    // HeapSort Trace Generator
+    function heapSort(arr) {
+        let n = arr.length;
+        for (let i = Math.floor(n / 2) - 1; i >= 0; i--) heapify(arr, n, i);
+        for (let i = n - 1; i > 0; i--) {
+            [arr[0], arr[i]] = [arr[i], arr[0]];
+            heapHistory.push({i: 0, j: i, valI: arr[0], valJ: arr[i], activeVal: arr[0]});
+            heapify(arr, i, 0);
+        }
+    }
+    function heapify(arr, n, i) {
+        let largest = i;
+        let l = 2 * i + 1;
+        let r = 2 * i + 2;
+        if (l < n && arr[l] > arr[largest]) largest = l;
+        if (r < n && arr[r] > arr[largest]) largest = r;
+        if (largest !== i) {
+            [arr[i], arr[largest]] = [arr[largest], arr[i]];
+            heapHistory.push({i, j: largest, valI: arr[i], valJ: arr[largest], activeVal: arr[i]});
+            heapify(arr, n, largest);
+        }
+    }
+    heapSort(arrHeap);
+}
+
+// --- State Playback Engine ---
+let currentQuickArr = [];
+let currentHeapArr = [];
+let lastPlayedIdx = 0;
+
+function updateSortingArrays(targetFrameIdx) {
+    // Catch up or playback steps lazily from the last frame index state
+    while (lastPlayedIdx < targetFrameIdx) {
+        let soundTriggered = false;
+        if (lastPlayedIdx < quickHistory.length) {
+            let step = quickHistory[lastPlayedIdx];
+            currentQuickArr[step.i] = step.valI;
+            currentQuickArr[step.j] = step.valJ;
+            if (frameCount % 4 === 0 && !soundTriggered) {
+                playSoftLightsaberTone(step.activeVal);
+                soundTriggered = true;
+            }
+        }
+        if (lastPlayedIdx < heapHistory.length) {
+            let step = heapHistory[lastPlayedIdx];
+            currentHeapArr[step.i] = step.valI;
+            currentHeapArr[step.j] = step.valJ;
+            if (frameCount % 4 === 0 && !soundTriggered) {
+                playSoftLightsaberTone(step.activeVal);
+            }
+        }
+        lastPlayedIdx++;
+    }
+}
+
+// --- High-Performance Text Renderer (Removed Shadow Blur) ---
+function drawUIBlockText(text, x, y, fontSize, fontStyle, color) {
+    ctx.fillStyle = color;
+    ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+}
+
+// --- Main Core Render Loop ---
+function updateAndRender() {
+    // 1. First Pass: Render the Raw Bottom Fluid Layer (Rainbow River)
+    rainbowOffset += 6.5; // High-speed turbulent river velocity
+    
+    for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+        let yCoord = 280 + idx * 3.7;
+        let maxBarWidth = 460;
+        
+        // Left Side Raw Fill
+        let qVal = currentQuickArr[idx];
+        let qWidth = ((qVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+        ctx.fillStyle = `hsl(${(qVal / TOTAL_ELEMENTS * 280 + rainbowOffset) % 360}, 100%, 50%)`;
+        ctx.fillRect(MID_X - qWidth, yCoord, qWidth, BAR_HEIGHT);
+
+        // Right Side Raw Fill
+        let hVal = currentHeapArr[idx];
+        let hWidth = ((hVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+        ctx.fillStyle = `hsl(${(hVal / TOTAL_ELEMENTS * 280 + rainbowOffset) % 360}, 100%, 50%)`;
+        ctx.fillRect(MID_X, yCoord, hWidth, BAR_HEIGHT);
+    }
+
+    // 2. Second Pass: Layer the "Deep Cyber Black" mask over non-bar empty gaps
+    // We achieve this perfectly by covering the inverted window columns via solid rect structures
+    ctx.fillStyle = '#05050b';
+    for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+        let yCoord = 280 + idx * 3.7;
+        let maxBarWidth = 460;
+
+        let qWidth = ((currentQuickArr[idx] + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+        ctx.fillRect(MID_X - maxBarWidth - 50, yCoord, maxBarWidth - qWidth + 50, BAR_HEIGHT);
+
+        let hWidth = ((currentHeapArr[idx] + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+        ctx.fillRect(MID_X + hWidth, yCoord, maxBarWidth - hWidth + 50, BAR_HEIGHT);
+    }
+
+    // 3. Third Pass: Render Grid and Flow Particles ON TOP using Screen Blending Mode
+    // This allows the particle trails to beautifully shine through empty bar segments naturally!
+    ctx.drawImage(bgCanvas, 0, 0);
+    
+    ctx.save();
+    ctx.globalCompositeOperation = "screen"; 
+    updateAndDrawParticles();
+    ctx.restore();
+
+    // 4. Timeline Control Interface
+    if (timelineState === "INTRO") {
+        drawUIBlockText("Sorting Visualizer", MID_X, 120, 24, "300", "#666688");
+        drawUIBlockText("Quick Sort vs Heap Sort", MID_X, 160, 18, "400", "#444466");
+        drawUIBlockText("QUICK", MID_X, 830, 95, "bold", "#ff2a5f");
+        drawUIBlockText("VS", MID_X, 960, 45, "italic", "#a020f0");
+        drawUIBlockText("HEAP", MID_X, 1090, 95, "bold", "#00f0ff");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= INTRO_DURATION) {
+            timelineState = "SORTING";
+            currentTimelineTime = 0;
+        }
+    } 
+    else if (timelineState === "SORTING" || timelineState === "HOLD") {
+        drawUIBlockText("SORTING VISUALIZER", MID_X, 120, 36, "bold", "#a020f0");
+        drawUIBlockText("QUICK SORT   vs   HEAP SORT", MID_X, 180, 20, "bold", "#8888aa");
+        drawUIBlockText("QUICK SORT", 260, 250, 24, "bold", "#ff5588");
+        drawUIBlockText("HEAP SORT", 820, 250, 24, "bold", "#55ffff");
+        drawUIBlockText("VS", MID_X, 960, 22, "bold", "#ffffff");
+        
+        if (isTurboBoosting && timelineState === "SORTING") {
+            drawUIBlockText("⚡ TURBO ACCELERATING ⚡", MID_X, 1660, 20, "bold", "#ffea00");
+        }
+
+        ctx.strokeStyle = "rgba(255,255,255,0.15)";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(MID_X, 280); ctx.lineTo(MID_X, 1700); ctx.stroke();
+
+        if (timelineState === "SORTING") {
+            let baseStep = 2; // Perfectly synced pace matching original quicksort
+            
+            if (sortingFrameIndex > quickHistory.length || sortingFrameIndex > heapHistory.length) {
+                baseStep = 24; // Ultra fast turbo catch-up speed configuration
+                isTurboBoosting = true;
+            } else {
+                isTurboBoosting = false;
+            }
+            
+            sortingFrameIndex += baseStep;
+            updateSortingArrays(sortingFrameIndex);
+
+            if (sortingFrameIndex >= quickHistory.length && sortingFrameIndex >= heapHistory.length) {
+                timelineState = "HOLD";
+                currentTimelineTime = 0;
+            }
+        } else if (timelineState === "HOLD") {
+            isTurboBoosting = false;
+            currentTimelineTime += 1 / FPS;
+            if (currentTimelineTime >= HOLD_DURATION) { // Exactly 3 seconds delay hold
+                timelineState = "OUTRO";
+                currentTimelineTime = 0;
+            }
+        }
+    } 
+    else if (timelineState === "OUTRO") {
+        drawUIBlockText("THANKS", MID_X, 820, 90, "bold", "#00f0ff");
+        drawUIBlockText("FOR", MID_X, 960, 60, "bold", "#a020f0");
+        drawUIBlockText("WATCHING", MID_X, 1100, 90, "bold", "#ff2a5f");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= OUTRO_DURATION) {
+            timelineState = "FINISHED";
+            if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+            statusText.innerText = "Export Complete!";
+            startBtn.disabled = false;
+            cancelAnimationFrame(animationFrameId);
+            return;
+        }
+    }
+
+    frameCount++;
+    if (timelineState !== "FINISHED") {
+        animationFrameId = requestAnimationFrame(updateAndRender);
+    }
+}
+
+// --- Action Triggers ---
+startBtn.addEventListener('click', () => {
+    startBtn.disabled = true;
+    statusText.innerText = "Recording Smooth 60 FPS Output...";
+    
+    initAudio();
+    initData();
+    precalculateSorts();
+    
+    // Reset runtime containers
+    currentQuickArr = [...initialArray];
+    currentHeapArr = [...initialArray];
+    lastPlayedIdx = 0;
+    sortingFrameIndex = 0;
+    currentTimelineTime = 0;
+    frameCount = 0;
+    timelineState = "INTRO";
+    isTurboBoosting = false;
+    recordedChunks = [];
+
+    const stream = canvas.captureStream(FPS);
+    if (audioCtx) {
+        const audioDestination = audioCtx.createMediaStreamDestination();
+        mainGainNode.connect(audioDestination);
+        stream.addTrack(audioDestination.stream.getAudioTracks()[0]);
+    }
+
+    try {
+        mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm; codecs=vp9' });
+    } catch (e) {
+        mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    }
+
+    mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `Optimized_Visualizer_${Date.now()}.mp4`;
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 100);
+    };
+
+    mediaRecorder.start();
+    if (animationFrameId) cancelAnimationFrame(animationFrameId);
+    updateAndRender();
+});
+
+// Cache the static grid mapping layer initially
+initStaticBackground();
+

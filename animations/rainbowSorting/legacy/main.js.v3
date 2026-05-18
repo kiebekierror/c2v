@@ -1,0 +1,413 @@
+// --- Configuration Constants ---
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('start-btn');
+const statusText = document.getElementById('status');
+
+const FPS = 60;
+const BAR_HEIGHT = 4;        // Rainbow segment height
+const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); // ~383 elements
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
+const MID_X = CANVAS_WIDTH / 2;
+
+// --- Timeline Settings (Seconds) ---
+const INTRO_DURATION = 2.0;
+const HOLD_DURATION = 3.0;   // Keep screen for 3s post-sort
+const OUTRO_DURATION = 0.8;
+
+// --- Global State Variables ---
+let currentTimelineTime = 0;
+let timelineState = "INTRO"; // INTRO, SORTING, HOLD, OUTRO, FINISHED
+let animationFrameId = null;
+let rainbowOffset = 0;
+
+// Media Recorder variables
+let mediaRecorder = null;
+let recordedChunks = [];
+
+// --- Audio Context Setup (Web Audio API) ---
+let audioCtx = null;
+let mainGainNode = null;
+
+function initAudio() {
+    if (audioCtx) return;
+    // Create audio graph
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    mainGainNode = audioCtx.createGain();
+    
+    // Set higher volume booster for YouTube standards (Gain factor 5.0)
+    mainGainNode.gain.setValueAtTime(5.0, audioCtx.currentTime);
+    mainGainNode.connect(audioCtx.destination);
+}
+
+function playSortTone(value) {
+    if (!audioCtx) return;
+    
+    // Calculate short, clean, low-to-mid cozy frequency based on bar value
+    const baseFreq = 120; // Lower baseline frequency for a warm tone
+    const maxFreqBoost = 280;
+    const frequency = baseFreq + (value / TOTAL_ELEMENTS) * maxFreqBoost;
+    
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+    
+    // Triangle wave offers a smoother, less piercing digital sound than sine/square
+    osc.type = 'triangle'; 
+    osc.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+    
+    // Sharp but smooth audio envelope setup
+    gainNode.gain.setValueAtTime(0.4, audioCtx.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.04);
+    
+    osc.connect(gainNode);
+    gainNode.connect(mainGainNode);
+    
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.05);
+}
+
+// --- Circuit Background Grid Generation ---
+const gridLines = [];
+function initBackgroundGrid() {
+    for (let i = 0; i < CANVAS_WIDTH; i += 100) {
+        gridLines.push({ x1: i, y1: 0, x2: i, y2: CANVAS_HEIGHT, alpha: 0.05 });
+    }
+    for (let j = 0; j < CANVAS_HEIGHT; j += 100) {
+        gridLines.push({ x1: 0, y1: j, x2: CANVAS_WIDTH, y2: j, alpha: 0.05 });
+    }
+}
+
+const particles = [];
+function spawnParticle() {
+    if (particles.length > 50) return;
+    const isVertical = Math.random() > 0.5;
+    let x = Math.floor(Math.random() * (CANVAS_WIDTH / 100)) * 100;
+    let y = Math.floor(Math.random() * (CANVAS_HEIGHT / 100)) * 100;
+    particles.push({
+        x: x, y: y,
+        vx: isVertical ? 0 : (Math.random() > 0.5 ? 5 : -5),
+        vy: isVertical ? (Math.random() > 0.5 ? 5 : -5) : 0,
+        length: Math.random() * 120 + 60,
+        hue: Math.random() > 0.5 ? 190 : 310,
+        life: Math.random() * 120 + 60
+    });
+}
+
+// --- Algorithm Visualization States ---
+let leftData = [];
+let rightData = [];
+let quickSnapshots = [];
+let heapSnapshots = [];
+let sortingFrameIndex = 0;
+let isTurboBoosting = false;
+
+function initData() {
+    leftData = [];
+    for (let i = 0; i < TOTAL_ELEMENTS; i++) {
+        leftData.push(i);
+    }
+    // Shuffle data randomly
+    for (let i = leftData.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [leftData[i], leftData[j]] = [leftData[j], leftData[i]];
+    }
+    rightData = [...leftData]; // Twin match setup
+}
+
+// --- Algorithm Trace Generators ---
+function precalculateSorts() {
+    quickSnapshots = [];
+    heapSnapshots = [];
+    
+    let arrQuick = [...leftData];
+    let arrHeap = [...rightData];
+
+    // 1. QuickSort Trace Pre-calculation
+    function quickSortTrace(arr, low, high) {
+        if (low < high) {
+            let pIdx = partition(arr, low, high);
+            quickSortTrace(arr, low, pIdx - 1);
+            quickSortTrace(arr, pIdx + 1, high);
+        }
+    }
+    function partition(arr, low, high) {
+        let pivot = arr[high];
+        let i = low - 1;
+        for (let j = low; j < high; j++) {
+            if (arr[j] < pivot) {
+                i++;
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+                quickSnapshots.push({ arr: [...arr], lastChanged: arr[i] });
+            }
+        }
+        [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+        quickSnapshots.push({ arr: [...arr], lastChanged: arr[i + 1] });
+        return i + 1;
+    }
+    quickSortTrace(arrQuick, 0, arrQuick.length - 1);
+
+    // 2. HeapSort Trace Pre-calculation (Perfect O(N log N) rival)
+    function heapSortTrace(arr) {
+        let n = arr.length;
+        for (let i = Math.floor(n / 2) - 1; i >= 0; i--) {
+            heapify(arr, n, i);
+        }
+        for (let i = n - 1; i > 0; i--) {
+            [arr[0], arr[i]] = [arr[i], arr[0]];
+            heapSnapshots.push({ arr: [...arr], lastChanged: arr[0] });
+            heapify(arr, i, 0);
+        }
+    }
+    function heapify(arr, n, i) {
+        let largest = i;
+        let l = 2 * i + 1;
+        let r = 2 * i + 2;
+        if (l < n && arr[l] > arr[largest]) largest = l;
+        if (r < n && arr[r] > arr[largest]) largest = r;
+        if (largest !== i) {
+            [arr[i], arr[largest]] = [arr[largest], arr[i]];
+            heapSnapshots.push({ arr: [...arr], lastChanged: arr[i] });
+            heapify(arr, n, largest);
+        }
+    }
+    heapSortTrace(arrHeap);
+}
+
+// --- Text Glow UI Renderer Helper ---
+function drawGlowText(text, x, y, fontSize, fontStyle, glowColor, textColor = "#ffffff") {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = glowColor;
+    ctx.fillStyle = textColor;
+    ctx.fillText(text, x, y);
+    ctx.fillText(text, x, y); 
+    ctx.restore();
+}
+
+// --- Rendering Loop Engine ---
+function updateAndRender() {
+    // 1. Draw Tech Background Grid & Particles
+    ctx.fillStyle = '#05050b';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    ctx.lineWidth = 1;
+    gridLines.forEach(line => {
+        ctx.strokeStyle = `rgba(40, 50, 90, ${line.alpha})`;
+        ctx.beginPath(); ctx.moveTo(line.x1, line.y1); ctx.lineTo(line.x2, line.y2); ctx.stroke();
+    });
+
+    if (Math.random() < 0.5) spawnParticle();
+    particles.forEach((p, idx) => {
+        p.x += p.vx; p.y += p.vy; p.life--;
+        let gradient = ctx.createLinearGradient(p.x, p.y, p.x - p.vx*6, p.y - p.vy*6);
+        gradient.addColorStop(0, `hsla(${p.hue}, 100%, 75%, ${p.life / 150})`);
+        gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`);
+        ctx.lineWidth = 2.5; ctx.strokeStyle = gradient;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 18, p.y - p.vy * 18); ctx.stroke();
+        if (p.life <= 0) particles.splice(idx, 1);
+    });
+
+    // Turbulent Rainbow Fluid Vector Movement
+    rainbowOffset += 4.5;
+
+    // 2. Main Timeline State Manager
+    if (timelineState === "INTRO") {
+        drawGlowText("Sorting Visualizer", MID_X, 120, 24, "300", "rgba(0,0,0,0)", "#666688");
+        drawGlowText("Quick Sort vs Heap Sort", MID_X, 160, 18, "400", "rgba(0,0,0,0)", "#444466");
+
+        drawGlowText("QUICK", MID_X, 830, 95, "bold", "#ff2a5f");
+        drawGlowText("VS", MID_X, 960, 45, "italic", "#a020f0");
+        drawGlowText("HEAP", MID_X, 1090, 95, "bold", "#00f0ff");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= INTRO_DURATION) {
+            timelineState = "SORTING";
+            currentTimelineTime = 0;
+        }
+    } 
+    else if (timelineState === "SORTING" || timelineState === "HOLD") {
+        // Core Layout Elements
+        drawGlowText("SORTING VISUALIZER", MID_X, 120, 36, "bold", "#a020f0");
+        drawGlowText("QUICK SORT   vs   HEAP SORT", MID_X, 180, 20, "bold", "rgba(0,0,0,0)", "#8888aa");
+        drawGlowText("QUICK SORT", 260, 250, 24, "bold", "#ff2a5f", "#ff5588");
+        drawGlowText("HEAP SORT", 820, 250, 24, "bold", "#00f0ff", "#55ffff");
+        drawGlowText("VS", MID_X, 960, 22, "bold", "#ffffff");
+        drawGlowText("Comparing algorithms...", 280, 1750, 18, "400", "rgba(0,0,0,0)", "#00f0ff");
+        drawGlowText(`${TOTAL_ELEMENTS} elements per side`, 800, 1750, 18, "400", "rgba(0,0,0,0)", "#ff2a5f");
+
+        // Display Turbo Booster warning if activated
+        if (isTurboBoosting && timelineState === "SORTING") {
+            drawGlowText("⚡ TURBO ACCELERATING ⚡", MID_X, 1660, 20, "bold", "#ffea00", "#ffea00");
+        }
+
+        ctx.strokeStyle = "rgba(255,255,255,0.15)";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(MID_X, 280); ctx.lineTo(MID_X, 1700); ctx.stroke();
+
+        // Target current indices
+        let qIdx = Math.min(sortingFrameIndex, quickSnapshots.length - 1);
+        let hIdx = Math.min(sortingFrameIndex, heapSnapshots.length - 1);
+        
+        let qSnap = quickSnapshots[qIdx];
+        let hSnap = heapSnapshots[hIdx];
+
+        // --- Offscreen Layering: Masking Windows ---
+        ctx.save();
+        for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+            let yCoord = 280 + idx * 3.7;
+            let maxBarWidth = 460;
+
+            // Render Left Wave (Quick Sort)
+            let qVal = qSnap.arr[idx];
+            let qWidth = ((qVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            let qHue = (qVal / TOTAL_ELEMENTS) * 280 + rainbowOffset;
+            ctx.fillStyle = `hsl(${qHue % 360}, 100%, 50%)`;
+            ctx.fillRect(MID_X - qWidth, yCoord, qWidth, BAR_HEIGHT);
+
+            // Render Right Wave (Heap Sort)
+            let hVal = hSnap.arr[idx];
+            let hWidth = ((hVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            let hHue = (hVal / TOTAL_ELEMENTS) * 280 + rainbowOffset;
+            ctx.fillStyle = `hsl(${hHue % 360}, 100%, 50%)`;
+            ctx.fillRect(MID_X, yCoord, hWidth, BAR_HEIGHT);
+        }
+
+        // Apply Destination-Out to preserve background visibility outside the bars
+        ctx.globalCompositeOperation = "destination-out";
+        for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+            let yCoord = 280 + idx * 3.7;
+            let maxBarWidth = 460;
+
+            let qWidth = ((qSnap.arr[idx] + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            ctx.fillRect(MID_X - maxBarWidth - 50, yCoord, maxBarWidth - qWidth + 50, BAR_HEIGHT);
+
+            let dWidth = ((hSnap.arr[idx] + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            ctx.fillRect(MID_X + dWidth, yCoord, maxBarWidth - dWidth + 50, BAR_HEIGHT);
+        }
+        ctx.restore(); 
+
+        // Trigger Audio Beats during active sorting updates
+        if (timelineState === "SORTING" && frameCount % 2 === 0) {
+            if (sortingFrameIndex < quickSnapshots.length) {
+                playSortTone(qSnap.lastChanged);
+            }
+            if (sortingFrameIndex < heapSnapshots.length) {
+                playSortTone(hSnap.lastChanged);
+            }
+        }
+
+        // Timeline Transitions & Adaptive Sync
+        if (timelineState === "SORTING") {
+            let baseStep = 2; // Clean, punchy pace matching original quicksort speed
+            
+            // Check if one side finished early, initiate extreme hyper acceleration
+            if (sortingFrameIndex > quickSnapshots.length || sortingFrameIndex > heapSnapshots.length) {
+                baseStep = 16; // Supercharged pace 
+                isTurboBoosting = true;
+            } else {
+                isTurboBoosting = false;
+            }
+            
+            sortingFrameIndex += baseStep;
+
+            if (sortingFrameIndex >= quickSnapshots.length && sortingFrameIndex >= heapSnapshots.length) {
+                timelineState = "HOLD";
+                currentTimelineTime = 0;
+            }
+        } else if (timelineState === "HOLD") {
+            isTurboBoosting = false;
+            currentTimelineTime += 1 / FPS;
+            if (currentTimelineTime >= HOLD_DURATION) {
+                timelineState = "OUTRO";
+                currentTimelineTime = 0;
+            }
+        }
+    } 
+    else if (timelineState === "OUTRO") {
+        drawGlowText("THANKS", MID_X, 820, 90, "bold", "#00f0ff");
+        drawGlowText("FOR", MID_X, 960, 60, "bold", "#a020f0");
+        drawGlowText("WATCHING", MID_X, 1100, 90, "bold", "#ff2a5f");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= OUTRO_DURATION) {
+            timelineState = "FINISHED";
+            if (mediaRecorder && mediaRecorder.state !== "inactive") {
+                mediaRecorder.stop();
+            }
+            statusText.innerText = "Export Complete!";
+            startBtn.disabled = false;
+            cancelAnimationFrame(animationFrameId);
+            return;
+        }
+    }
+
+    frameCount++;
+    if (timelineState !== "FINISHED") {
+        animationFrameId = requestAnimationFrame(updateAndRender);
+    }
+}
+
+let frameCount = 0;
+
+// --- Video/Audio Engine Trigger Controller ---
+startBtn.addEventListener('click', () => {
+    startBtn.disabled = true;
+    statusText.innerText = "Recording Output (60 FPS)...";
+    
+    initAudio(); // Fire AudioContext safely via user-gesture
+    initData();
+    precalculateSorts();
+    
+    sortingFrameIndex = 0;
+    currentTimelineTime = 0;
+    frameCount = 0;
+    timelineState = "INTRO";
+    isTurboBoosting = false;
+    recordedChunks = [];
+
+    const stream = canvas.captureStream(FPS);
+    
+    // Mix Oscillator Audio track into Canvas Video capture stream pipeline
+    if (audioCtx) {
+        const audioDestination = audioCtx.createMediaStreamDestination();
+        mainGainNode.connect(audioDestination);
+        const audioTrack = audioDestination.stream.getAudioTracks()[0];
+        stream.addTrack(audioTrack);
+    }
+
+    const options = { mimeType: 'video/webm; codecs=vp9' };
+    try {
+        mediaRecorder = new MediaRecorder(stream, options);
+    } catch (e) {
+        mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    }
+
+    mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) recordedChunks.push(event.data);
+    };
+
+    mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Sorting_Visualizer_${Date.now()}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+        }, 100);
+    };
+
+    mediaRecorder.start();
+    if (animationFrameId) cancelAnimationFrame(animationFrameId);
+    updateAndRender();
+});
+
+initBackgroundGrid();
+

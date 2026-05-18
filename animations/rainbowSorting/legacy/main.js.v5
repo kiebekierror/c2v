@@ -1,0 +1,404 @@
+// --- Configuration Constants ---
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('start-btn');
+const statusText = document.getElementById('status');
+
+const FPS = 60;
+const BAR_HEIGHT = 4;        
+const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); // ~383 elements
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
+const MID_X = CANVAS_WIDTH / 2;
+
+// --- Timeline Settings (Seconds) ---
+const INTRO_DURATION = 2.0;
+const HOLD_DURATION = 3.0;   // Wait exactly 3 seconds after sorting completes
+const OUTRO_DURATION = 0.8;
+
+// --- Global State Variables ---
+let currentTimelineTime = 0;
+let timelineState = "INTRO"; 
+let animationFrameId = null;
+let rainbowOffset = 0;
+let frameCount = 0;
+
+// Media Recorder variables
+let mediaRecorder = null;
+let recordedChunks = [];
+
+// --- Web Audio API (Pre-allocated Node Infrastructure) ---
+let audioCtx = null;
+let mainGainNode = null;
+let oscNode = null;
+let oscGainNode = null;
+
+function initAudioEngine() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    mainGainNode = audioCtx.createGain();
+    
+    // Maintain massive volume boost (Gain factor 5.0) for YouTube loudness standards
+    mainGainNode.gain.setValueAtTime(5.0, audioCtx.currentTime);
+    mainGainNode.connect(audioCtx.destination);
+
+    // Pre-create persistent nodes outside rAF loop to stop GC thrashing
+    oscNode = audioCtx.createOscillator();
+    oscGainNode = audioCtx.createGain();
+    
+    oscNode.type = 'sine'; // Purest waveform for smooth low-end wind/hum textures
+    oscGainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+    
+    oscNode.connect(oscGainNode);
+    oscGainNode.connect(mainGainNode);
+    oscNode.start();
+}
+
+function triggerUltraLowTone(value) {
+    if (!audioCtx) return;
+    // Ghostly, near-audible deep sub-bass frequencies (35Hz - 75Hz)
+    const frequency = 35 + (value / TOTAL_ELEMENTS) * 40;
+    const now = audioCtx.currentTime;
+    
+    oscNode.frequency.setValueAtTime(frequency, now);
+    
+    // Quick smooth volume envelope to simulate wind/lightsaber passing hums safely without clicks
+    oscGainNode.gain.cancelScheduledValues(now);
+    oscGainNode.gain.setValueAtTime(0, now);
+    oscGainNode.gain.linearRampToValueAtTime(0.6, now + 0.01);
+    oscGainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+}
+
+// --- Circuit Background Grid Pre-allocations ---
+const gridLines = [];
+function initBackgroundGrid() {
+    gridLines.length = 0; // Clear cache safety
+    for (let i = 0; i < CANVAS_WIDTH; i += 100) {
+        gridLines.push({ x1: i, y1: 0, x2: i, y2: CANVAS_HEIGHT });
+    }
+    for (let j = 0; j < CANVAS_HEIGHT; j += 100) {
+        gridLines.push({ x1: 0, y1: j, x2: CANVAS_WIDTH, y2: j });
+    }
+}
+
+const particles = [];
+function spawnParticle() {
+    if (particles.length > 50) return;
+    const isVertical = Math.random() > 0.5;
+    particles.push({
+        x: Math.floor(Math.random() * (CANVAS_WIDTH / 100)) * 100,
+        y: Math.floor(Math.random() * (CANVAS_HEIGHT / 100)) * 100,
+        vx: isVertical ? 0 : (Math.random() > 0.5 ? 5 : -5),
+        vy: isVertical ? (Math.random() > 0.5 ? 5 : -5) : 0,
+        length: Math.random() * 120 + 60,
+        hue: Math.random() > 0.5 ? 190 : 310, 
+        life: Math.random() * 120 + 60
+    });
+}
+
+// --- Twin Sorting Data Structures ---
+let leftData = [];
+let rightData = [];
+let sortingOperations = []; 
+let sortingFrameIndex = 0;
+
+function initDataAndPrecalculate() {
+    leftData = [];
+    for (let i = 0; i < TOTAL_ELEMENTS; i++) {
+        leftData.push(i);
+    }
+    // Shuffle data once outside the animation engine loops
+    for (let i = leftData.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [leftData[i], leftData[j]] = [leftData[j], leftData[i]];
+    }
+    rightData = [...leftData]; 
+
+    sortingOperations = [];
+    let arrQuick = [...leftData];
+    let arrCocktail = [...rightData];
+    let quickSnapshots = [];
+    let cocktailSnapshots = [];
+
+    // 1. Trace QuickSort Updates
+    function quickSortTrace(arr, low, high) {
+        if (low < high) {
+            let pIdx = partition(arr, low, high);
+            quickSortTrace(arr, low, pIdx - 1);
+            quickSortTrace(arr, pIdx + 1, high);
+        }
+    }
+    function partition(arr, low, high) {
+        let pivot = arr[high];
+        let i = low - 1;
+        for (let j = low; j < high; j++) {
+            if (arr[j] < pivot) {
+                i++;
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+                quickSnapshots.push({ arr: [...arr], changedVal: arr[i] });
+            }
+        }
+        [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+        quickSnapshots.push({ arr: [...arr], changedVal: arr[i + 1] });
+        return i + 1;
+    }
+    quickSortTrace(arrQuick, 0, arrQuick.length - 1);
+
+    // 2. Trace Cocktail Shaker Sort Updates
+    let start = 0;
+    let end = arrCocktail.length - 1;
+    let swapped = true;
+    while (swapped) {
+        swapped = false;
+        for (let i = start; i < end; ++i) {
+            if (arrCocktail[i] > arrCocktail[i + 1]) {
+                [arrCocktail[i], arrCocktail[i + 1]] = [arrCocktail[i + 1], arrCocktail[i]];
+                swapped = true;
+                cocktailSnapshots.push({ arr: [...arrCocktail], changedVal: arrCocktail[i] });
+            }
+        }
+        if (!swapped) break;
+        swapped = false;
+        end--;
+        for (let i = end - 1; i >= start; --i) {
+            if (arrCocktail[i] > arrCocktail[i + 1]) {
+                [arrCocktail[i], arrCocktail[i + 1]] = [arrCocktail[i + 1], arrCocktail[i]];
+                swapped = true;
+                cocktailSnapshots.push({ arr: [...arrCocktail], changedVal: arrCocktail[i] });
+            }
+        }
+        start++;
+    }
+
+    // Merge tracks symmetrically into one sequential timeline package
+    const maxFrames = Math.max(quickSnapshots.length, cocktailSnapshots.length);
+    for (let i = 0; i < maxFrames; i++) {
+        let qSnap = quickSnapshots[i] || quickSnapshots[quickSnapshots.length - 1];
+        let cSnap = cocktailSnapshots[i] || cocktailSnapshots[cocktailSnapshots.length - 1];
+        sortingOperations.push({
+            left: qSnap.arr,
+            leftSoundVal: qSnap.changedVal,
+            right: cSnap.arr,
+            rightSoundVal: cSnap.changedVal
+        });
+    }
+}
+
+// --- Text Renderer UI Helper ---
+function drawGlowText(text, x, y, fontSize, fontStyle, glowColor, textColor = "#ffffff") {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = glowColor;
+    ctx.fillStyle = textColor;
+    ctx.fillText(text, x, y);
+    ctx.fillText(text, x, y); 
+    ctx.restore();
+}
+
+// --- Rendering Loop Engine ---
+function updateAndRender() {
+    // =========================================================================
+    // LAYER 1 (BOTTOM): Full Screen Dynamic Turbulent Rainbow Fluid River Flow
+    // =========================================================================
+    rainbowOffset += 4.5; // Swift river velocity
+    for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+        let yCoord = 280 + idx * 3.7;
+        let targetHue = (idx / TOTAL_ELEMENTS) * 280 + rainbowOffset; 
+        ctx.fillStyle = `hsl(${targetHue % 360}, 100%, 50%)`;
+        ctx.fillRect(0, yCoord, CANVAS_WIDTH, BAR_HEIGHT);
+    }
+
+    // =========================================================================
+    // LAYER 2 (MIDDLE): Overlay Cyber Tech Circuit Grid & Flow Particles
+    // =========================================================================
+    // Draw semi-transparent deep background to let rainbow blend natively under particles
+    ctx.fillStyle = 'rgba(5, 5, 11, 0.85)';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    // Draw static mesh grid line system
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(40, 50, 90, 0.15)";
+    for (let i = 0; i < gridLines.length; i++) {
+        let line = gridLines[i];
+        ctx.beginPath(); ctx.moveTo(line.x1, line.y1); ctx.lineTo(line.x2, line.y2); ctx.stroke();
+    }
+
+    // Dynamic Circuit Flow Stream Particle updates
+    if (Math.random() < 0.5) spawnParticle();
+    for (let i = particles.length - 1; i >= 0; i--) {
+        let p = particles[i];
+        p.x += p.vx; p.y += p.vy; p.life--;
+        
+        let gradient = ctx.createLinearGradient(p.x, p.y, p.x - p.vx * 6, p.y - p.vy * 6);
+        gradient.addColorStop(0, `hsla(${p.hue}, 100%, 75%, ${p.life / 150})`);
+        gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`);
+        
+        ctx.lineWidth = 2.5; ctx.strokeStyle = gradient;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 18, p.y - p.vy * 18); ctx.stroke();
+
+        if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // =========================================================================
+    // LAYER 3 (TOP): Solid Cover Mask with 透視 "Windows"
+    // =========================================================================
+    if (timelineState === "SORTING" || timelineState === "HOLD") {
+        let op = sortingOperations[Math.min(sortingFrameIndex, sortingOperations.length - 1)];
+        ctx.fillStyle = '#05050b';
+
+        for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+            let yCoord = 280 + idx * 3.7;
+            let maxBarWidth = 460;
+
+            // Left Window Columns Cover Rules (Quick Sort)
+            let qWidth = ((op.left[idx] + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            // Draw opaque cover matching left exterior deadspace up to window boundaries
+            ctx.fillRect(MID_X - maxBarWidth - 50, yCoord, maxBarWidth - qWidth + 50, BAR_HEIGHT);
+
+            // Right Window Columns Cover Rules (Cocktail Sort)
+            let cWidth = ((op.right[idx] + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            // Draw opaque cover matching right exterior deadspace starting from window boundaries
+            ctx.fillRect(MID_X + cWidth, yCoord, maxBarWidth - cWidth + 50, BAR_HEIGHT);
+        }
+
+        // Standard Central Separation Axis Bar overlay
+        ctx.strokeStyle = "rgba(255,255,255,0.15)";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(MID_X, 280); ctx.lineTo(MID_X, 1700); ctx.stroke();
+
+        // Core HUD Info Overlay
+        drawGlowText("SORTING VISUALIZER", MID_X, 120, 36, "bold", "#a020f0");
+        drawGlowText("QUICK SORT   vs   COCKTAIL SORT", MID_X, 180, 20, "bold", "rgba(0,0,0,0)", "#8888aa");
+        drawGlowText("QUICK SORT", 260, 250, 24, "bold", "#ff2a5f", "#ff5588");
+        drawGlowText("COCKTAIL SORT", 820, 250, 24, "bold", "#00f0ff", "#55ffff");
+        drawGlowText("VS", MID_X, 960, 22, "bold", "#ffffff");
+        drawGlowText("Comparing algorithms...", 280, 1750, 18, "400", "rgba(0,0,0,0)", "#00f0ff");
+        drawGlowText(`${TOTAL_ELEMENTS} elements per side`, 800, 1750, 18, "400", "rgba(0,0,0,0)", "#ff2a5f");
+
+        // Dynamic Pace-stepping Engine & Sound trigger checks
+        if (timelineState === "SORTING") {
+            let stepSpeed = 2; 
+            if (sortingFrameIndex > sortingOperations.length * 0.75) {
+                stepSpeed = 6; // Dynamic adaptive velocity booster for final balance sync
+            }
+            
+            // Audio low-frequency sync generation
+            if (frameCount % 3 === 0 && sortingFrameIndex < sortingOperations.length) {
+                triggerUltraLowTone(op.leftSoundVal);
+                triggerUltraLowTone(op.rightSoundVal);
+            }
+            
+            sortingFrameIndex += stepSpeed;
+
+            if (sortingFrameIndex >= sortingOperations.length) {
+                timelineState = "HOLD";
+                currentTimelineTime = 0;
+            }
+        } else if (timelineState === "HOLD") {
+            currentTimelineTime += 1 / FPS;
+            if (currentTimelineTime >= HOLD_DURATION) {
+                timelineState = "OUTRO";
+                currentTimelineTime = 0;
+            }
+        }
+    } 
+    else if (timelineState === "INTRO") {
+        // Overlay solid screen mask for Intro block titles exclusively
+        ctx.fillStyle = '#05050b';
+        ctx.fillRect(0, 240, CANVAS_WIDTH, 1480);
+
+        drawGlowText("Sorting Visualizer", MID_X, 120, 24, "300", "rgba(0,0,0,0)", "#666688");
+        drawGlowText("Quick Sort vs Cocktail Sort", MID_X, 160, 18, "400", "rgba(0,0,0,0)", "#444466");
+        drawGlowText("QUICK", MID_X, 830, 95, "bold", "#ff2a5f");
+        drawGlowText("VS", MID_X, 960, 45, "italic", "#a020f0");
+        drawGlowText("COCKTAIL", MID_X, 1090, 95, "bold", "#00f0ff");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= INTRO_DURATION) {
+            timelineState = "SORTING";
+            currentTimelineTime = 0;
+        }
+    } 
+    else if (timelineState === "OUTRO") {
+        ctx.fillStyle = '#05050b';
+        ctx.fillRect(0, 240, CANVAS_WIDTH, 1480);
+
+        drawGlowText("THANKS", MID_X, 820, 90, "bold", "#00f0ff");
+        drawGlowText("FOR", MID_X, 960, 60, "bold", "#a020f0");
+        drawGlowText("WATCHING", MID_X, 1100, 90, "bold", "#ff2a5f");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= OUTRO_DURATION) {
+            timelineState = "FINISHED";
+            if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+            statusText.innerText = "Export Complete! Video saved successfully.";
+            startBtn.disabled = false;
+            cancelAnimationFrame(animationFrameId);
+            return;
+        }
+    }
+
+    frameCount++;
+    if (timelineState !== "FINISHED") {
+        animationFrameId = requestAnimationFrame(updateAndRender);
+    }
+}
+
+// --- Video Recorder Trigger Event Handler ---
+startBtn.addEventListener('click', () => {
+    startBtn.disabled = true;
+    statusText.innerText = "Processing Logic & Recording 60 FPS Session...";
+    
+    initAudioEngine();
+    initBackgroundGrid();
+    initDataAndPrecalculate(); // Deep arrays shuffling & traces mapping handled once safely here
+    
+    sortingFrameIndex = 0;
+    currentTimelineTime = 0;
+    frameCount = 0;
+    timelineState = "INTRO";
+    recordedChunks = [];
+
+    const stream = canvas.captureStream(FPS);
+    if (audioCtx) {
+        const audioDestination = audioCtx.createMediaStreamDestination();
+        mainGainNode.connect(audioDestination);
+        stream.addTrack(audioDestination.stream.getAudioTracks()[0]);
+    }
+
+    const options = { mimeType: 'video/webm; codecs=vp9' };
+    try {
+        mediaRecorder = new MediaRecorder(stream, options);
+    } catch (e) {
+        mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    }
+
+    mediaRecorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) recordedChunks.push(event.data);
+    };
+
+    mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Sorting_Visualizer_Fixed_${Date.now()}.mp4`;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+        }, 100);
+    };
+
+    mediaRecorder.start();
+    if (animationFrameId) cancelAnimationFrame(animationFrameId);
+    updateAndRender();
+});
+
+// Run non-destructive initial environment config pre-loads
+initBackgroundGrid();
+

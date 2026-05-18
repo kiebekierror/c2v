@@ -1,0 +1,399 @@
+// --- Configuration Constants ---
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('start-btn');
+const statusText = document.getElementById('status');
+
+const FPS = 60;
+const BAR_HEIGHT = 4;        
+const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); // ~383 elements
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
+const MID_X = CANVAS_WIDTH / 2;
+
+// --- Timeline Settings ---
+const INTRO_DURATION = 2.0;
+const HOLD_DURATION = 3.0;   
+const OUTRO_DURATION = 0.8;
+
+// --- Global States ---
+let currentTimelineTime = 0;
+let timelineState = "INTRO"; 
+let animationFrameId = null;
+let rainbowOffset = 0;
+let frameCount = 0;
+let isTurboBoosting = false;
+
+let mediaRecorder = null;
+let recordedChunks = [];
+
+// --- Web Audio API (Optimized Synth Infrastructure) ---
+let audioCtx = null;
+let mainGainNode = null;
+let oscNode = null;
+let oscGainNode = null;
+
+function initAudioEngine() {
+    if (audioCtx) return;
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    mainGainNode = audioCtx.createGain();
+    
+    // Hard lock volume boost to 5.0 for YouTube standards
+    mainGainNode.gain.setValueAtTime(5.0, audioCtx.currentTime);
+    mainGainNode.connect(audioCtx.destination);
+
+    oscNode = audioCtx.createOscillator();
+    oscGainNode = audioCtx.createGain();
+    
+    oscNode.type = 'sine'; 
+    oscGainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+    
+    oscNode.connect(oscGainNode);
+    oscGainNode.connect(mainGainNode);
+    oscNode.start();
+}
+
+function triggerUltraLowTone(value) {
+    if (!audioCtx) return;
+    // Deep, near-audible ambient wind hum (35Hz - 75Hz)
+    const frequency = 35 + (value / TOTAL_ELEMENTS) * 40;
+    const now = audioCtx.currentTime;
+    
+    oscNode.frequency.setValueAtTime(frequency, now);
+    
+    oscGainNode.gain.cancelScheduledValues(now);
+    oscGainNode.gain.setValueAtTime(0, now);
+    oscGainNode.gain.linearRampToValueAtTime(0.5, now + 0.01);
+    oscGainNode.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+}
+
+// --- Background Circuit Mesh Layout (Pre-cached) ---
+const gridLines = [];
+function initBackgroundGrid() {
+    gridLines.length = 0;
+    for (let i = 0; i < CANVAS_WIDTH; i += 100) {
+        gridLines.push({ x1: i, y1: 0, x2: i, y2: CANVAS_HEIGHT });
+    }
+    for (let j = 0; j < CANVAS_HEIGHT; j += 100) {
+        gridLines.push({ x1: 0, y1: j, x2: CANVAS_WIDTH, y2: j });
+    }
+}
+
+// --- Optimized Flowing Particles System ---
+const particles = [];
+function updateAndDrawParticles() {
+    if (particles.length < 45 && Math.random() < 0.4) {
+        const isVertical = Math.random() > 0.5;
+        particles.push({
+            x: Math.floor(Math.random() * (CANVAS_WIDTH / 100)) * 100,
+            y: Math.floor(Math.random() * (CANVAS_HEIGHT / 100)) * 100,
+            vx: isVertical ? 0 : (Math.random() > 0.5 ? 5 : -5),
+            vy: isVertical ? (Math.random() > 0.5 ? 5 : -5) : 0,
+            length: Math.random() * 120 + 60,
+            hue: Math.random() > 0.5 ? 190 : 310, 
+            life: Math.random() * 120 + 60
+        });
+    }
+
+    // Safe backwards cleanup loop execution
+    for (let i = particles.length - 1; i >= 0; i--) {
+        let p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+
+        if (p.life <= 0) {
+            particles.splice(i, 1);
+            continue;
+        }
+
+        let gradient = ctx.createLinearGradient(p.x, p.y, p.x - p.vx * 6, p.y - p.vy * 6);
+        gradient.addColorStop(0, `hsla(${p.hue}, 100%, 75%, ${p.life / 150})`);
+        gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`);
+        
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = gradient;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 18, p.y - p.vy * 18);
+        ctx.stroke();
+    }
+}
+
+// --- Ultra-lightweight Swap Log Tracing Framework ---
+let initialArray = [];
+let quickHistory = []; 
+let heapHistory = [];
+let sortingFrameIndex = 0;
+
+function initData() {
+    initialArray = Array.from({length: TOTAL_ELEMENTS}, (_, i) => i);
+    for (let i = initialArray.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [initialArray[i], initialArray[j]] = [initialArray[j], initialArray[i]];
+    }
+}
+
+function precalculateSorts() {
+    quickHistory = [];
+    heapHistory = [];
+    
+    let arrQuick = [...initialArray];
+    let arrHeap = [...initialArray];
+
+    // QuickSort Trace Logs Generator
+    function quickSort(arr, low, high) {
+        if (low < high) {
+            let pIdx = partition(arr, low, high);
+            quickSort(arr, low, pIdx - 1);
+            quickSort(arr, pIdx + 1, high);
+        }
+    }
+    function partition(arr, low, high) {
+        let pivot = arr[high];
+        let i = low - 1;
+        for (let j = low; j < high; j++) {
+            if (arr[j] < pivot) {
+                i++;
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+                quickHistory.push({i, j, valI: arr[i], valJ: arr[j], activeVal: arr[i]});
+            }
+        }
+        [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+        quickHistory.push({i: i + 1, j: high, valI: arr[i + 1], valJ: arr[high], activeVal: arr[i + 1]});
+        return i + 1;
+    }
+    quickSort(arrQuick, 0, arrQuick.length - 1);
+
+    // HeapSort Trace Logs Generator (Matches QuickSort O(N log N) perfectly)
+    function heapSort(arr) {
+        let n = arr.length;
+        for (let i = Math.floor(n / 2) - 1; i >= 0; i--) heapify(arr, n, i);
+        for (let i = n - 1; i > 0; i--) {
+            [arr[0], arr[i]] = [arr[i], arr[0]];
+            heapHistory.push({i: 0, j: i, valI: arr[0], valJ: arr[i], activeVal: arr[0]});
+            heapify(arr, i, 0);
+        }
+    }
+    function heapify(arr, n, i) {
+        let largest = i;
+        let l = 2 * i + 1;
+        let r = 2 * i + 2;
+        if (l < n && arr[l] > arr[largest]) largest = l;
+        if (r < n && arr[r] > arr[largest]) largest = r;
+        if (largest !== i) {
+            [arr[i], arr[largest]] = [arr[largest], arr[i]];
+            heapHistory.push({i, j: largest, valI: arr[i], valJ: arr[largest], activeVal: arr[i]});
+            heapify(arr, n, largest);
+        }
+    }
+    heapSort(arrHeap);
+}
+
+// --- Active Arrays Real-time State Playback Manager ---
+let currentQuickArr = [];
+let currentHeapArr = [];
+let lastPlayedIdx = 0;
+
+function updateSortingArrays(targetFrameIdx) {
+    let soundTriggered = false;
+    while (lastPlayedIdx < targetFrameIdx) {
+        if (lastPlayedIdx < quickHistory.length) {
+            let step = quickHistory[lastPlayedIdx];
+            currentQuickArr[step.i] = step.valI;
+            currentQuickArr[step.j] = step.valJ;
+            if (frameCount % 3 === 0 && !soundTriggered) {
+                triggerUltraLowTone(step.activeVal);
+                soundTriggered = true;
+            }
+        }
+        if (lastPlayedIdx < heapHistory.length) {
+            let step = heapHistory[lastPlayedIdx];
+            currentHeapArr[step.i] = step.valI;
+            currentHeapArr[step.j] = step.valJ;
+            if (frameCount % 3 === 0 && !soundTriggered) {
+                triggerUltraLowTone(step.activeVal);
+            }
+        }
+        lastPlayedIdx++;
+    }
+}
+
+// --- Clean High-Performance Text UI Block Renderer ---
+function drawUIBlockText(text, x, y, fontSize, fontStyle, color) {
+    ctx.fillStyle = color;
+    ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+}
+
+// --- Rendering Loop Engine ---
+function updateAndRender() {
+    // =========================================================================
+    // LAYER 1 (BOTTOM): Deep Cyber Black Base + Grid Mesh + Circuit Flow Particles
+    // =========================================================================
+    ctx.fillStyle = '#05050b';
+    ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = "rgba(40, 50, 90, 0.2)";
+    for (let i = 0; i < gridLines.length; i++) {
+        let line = gridLines[i];
+        ctx.beginPath(); ctx.moveTo(line.x1, line.y1); ctx.lineTo(line.x2, line.y2); ctx.stroke();
+    }
+    
+    // Draw particles natively directly on background layer
+    updateAndDrawParticles();
+
+    // =========================================================================
+    // LAYER 2 (TOP): Render The Windows (Overwrites Particle Layer explicitly)
+    // =========================================================================
+    rainbowOffset += 6.5; // High-speed dynamic turbulent river motion
+
+    if (timelineState === "SORTING" || timelineState === "HOLD") {
+        for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+            let yCoord = 280 + idx * 3.7;
+            let maxBarWidth = 460;
+
+            // Render Left Window Bar (Quick Sort)
+            let qVal = currentQuickArr[idx];
+            let qWidth = ((qVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            ctx.fillStyle = `hsl(${(qVal / TOTAL_ELEMENTS * 280 + rainbowOffset) % 360}, 100%, 50%)`;
+            ctx.fillRect(MID_X - qWidth, yCoord, qWidth, BAR_HEIGHT);
+
+            // Render Right Window Bar (Heap Sort)
+            let hVal = currentHeapArr[idx];
+            let hWidth = ((hVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+            ctx.fillStyle = `hsl(${(hVal / TOTAL_ELEMENTS * 280 + rainbowOffset) % 360}, 100%, 50%)`;
+            ctx.fillRect(MID_X, yCoord, hWidth, BAR_HEIGHT);
+        }
+
+        // Mid Separation Dividing Line Overlay
+        ctx.strokeStyle = "rgba(255,255,255,0.15)";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(MID_X, 280); ctx.lineTo(MID_X, 1700); ctx.stroke();
+
+        // Core Static HUD Text Interfaces
+        drawUIBlockText("SORTING VISUALIZER", MID_X, 120, 36, "bold", "#a020f0");
+        drawUIBlockText("QUICK SORT   vs   HEAP SORT", MID_X, 180, 20, "bold", "#8888aa");
+        drawUIBlockText("QUICK SORT", 260, 250, 24, "bold", "#ff5588");
+        drawUIBlockText("HEAP SORT", 820, 250, 24, "bold", "#55ffff");
+        drawUIBlockText("VS", MID_X, 960, 22, "bold", "#ffffff");
+        drawUIBlockText("Comparing algorithms...", 280, 1750, 18, "400", "#00f0ff");
+        drawUIBlockText(`${TOTAL_ELEMENTS} elements per side`, 800, 1750, 18, "400", "#ff2a5f");
+
+        if (isTurboBoosting && timelineState === "SORTING") {
+            drawUIBlockText("⚡ TURBO ACCELERATING ⚡", MID_X, 1660, 20, "bold", "#ffea00");
+        }
+
+        // Sync Speed & State Controller Pacing
+        if (timelineState === "SORTING") {
+            let baseStep = 2; 
+            if (sortingFrameIndex > quickHistory.length || sortingFrameIndex > heapHistory.length) {
+                baseStep = 24; // Immediate sync scaling boost
+                isTurboBoosting = true;
+            } else {
+                isTurboBoosting = false;
+            }
+            
+            sortingFrameIndex += baseStep;
+            updateSortingArrays(sortingFrameIndex);
+
+            if (sortingFrameIndex >= quickHistory.length && sortingFrameIndex >= heapHistory.length) {
+                timelineState = "HOLD";
+                currentTimelineTime = 0;
+            }
+        } else if (timelineState === "HOLD") {
+            isTurboBoosting = false;
+            currentTimelineTime += 1 / FPS;
+            if (currentTimelineTime >= HOLD_DURATION) { // Exactly 3 seconds delay check
+                timelineState = "OUTRO";
+                currentTimelineTime = 0;
+            }
+        }
+    } 
+    else if (timelineState === "INTRO") {
+        drawUIBlockText("Sorting Visualizer", MID_X, 120, 24, "300", "#666688");
+        drawUIBlockText("Quick Sort vs Heap Sort", MID_X, 160, 18, "400", "#444466");
+        drawUIBlockText("QUICK", MID_X, 830, 95, "bold", "#ff2a5f");
+        drawUIBlockText("VS", MID_X, 960, 45, "italic", "#a020f0");
+        drawUIBlockText("HEAP", MID_X, 1090, 95, "bold", "#00f0ff");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= INTRO_DURATION) {
+            timelineState = "SORTING";
+            currentTimelineTime = 0;
+        }
+    } 
+    else if (timelineState === "OUTRO") {
+        drawUIBlockText("THANKS", MID_X, 820, 90, "bold", "#00f0ff");
+        drawUIBlockText("FOR", MID_X, 960, 60, "bold", "#a020f0");
+        drawUIBlockText("WATCHING", MID_X, 1100, 90, "bold", "#ff2a5f");
+
+        currentTimelineTime += 1 / FPS;
+        if (currentTimelineTime >= OUTRO_DURATION) {
+            timelineState = "FINISHED";
+            if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+            statusText.innerText = "Export Complete!";
+            startBtn.disabled = false;
+            cancelAnimationFrame(animationFrameId);
+            return;
+        }
+    }
+
+    frameCount++;
+    if (timelineState !== "FINISHED") {
+        animationFrameId = requestAnimationFrame(updateAndRender);
+    }
+}
+
+// --- Recorder Event Initializations ---
+startBtn.addEventListener('click', () => {
+    startBtn.disabled = true;
+    statusText.innerText = "Recording Output Frame Sequences (60 FPS)...";
+    
+    initAudioEngine();
+    initData();
+    precalculateSorts();
+    
+    currentQuickArr = [...initialArray];
+    currentHeapArr = [...initialArray];
+    lastPlayedIdx = 0;
+    sortingFrameIndex = 0;
+    currentTimelineTime = 0;
+    frameCount = 0;
+    timelineState = "INTRO";
+    isTurboBoosting = false;
+    recordedChunks = [];
+
+    const stream = canvas.captureStream(FPS);
+    if (audioCtx) {
+        const audioDestination = audioCtx.createMediaStreamDestination();
+        mainGainNode.connect(audioDestination);
+        stream.addTrack(audioDestination.stream.getAudioTracks()[0]);
+    }
+
+    try {
+        mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm; codecs=vp9' });
+    } catch (e) {
+        mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    }
+
+    mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `Sorting_Visualizer_Optimized_${Date.now()}.mp4`;
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 100);
+    };
+
+    mediaRecorder.start();
+    if (animationFrameId) cancelAnimationFrame(animationFrameId);
+    updateAndRender();
+});
+
+initBackgroundGrid();
+

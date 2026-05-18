@@ -1,0 +1,457 @@
+// --- Configuration Constants ---
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('start-btn');
+const statusText = document.getElementById('status');
+
+const FPS = 60;
+const BAR_HEIGHT = 4;        
+const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); // ~383 elements
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
+const MID_X = CANVAS_WIDTH / 2;
+
+const INTRO_DURATION = 2.0;
+const HOLD_DURATION = 3.0;   
+const OUTRO_DURATION = 0.8;
+
+// --- 1. Audio Engine Manager (Pre-scheduled Harmonic Melody) ---
+class AudioManager {
+    constructor() {
+        this.audioCtx = null;
+        this.mainGainNode = null;
+        this.oscillators = [];
+    }
+
+    init() {
+        if (this.audioCtx) return;
+        this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        this.mainGainNode = this.audioCtx.createGain();
+        
+        // Locked volume booster (5.0 factor) for premium YouTube audio presence
+        this.mainGainNode.gain.setValueAtTime(5.0, this.audioCtx.currentTime);
+        this.mainGainNode.connect(this.audioCtx.destination);
+    }
+
+    // Pre-bake and schedule a peaceful, harmonious ambient chord progression before rAF starts
+    schedulePeacefulMelody(totalDuration) {
+        this.init();
+        this.stop(); // Safe reset cleanup
+
+        const now = this.audioCtx.currentTime;
+        
+        // Harmonious Pythagorean Base Frequencies (Deep, calming, cinematic chords)
+        // Root: E1 (41.2Hz), Perfect 5th: B1 (61.7Hz), Major 3rd: G#1 (51.9Hz)
+        const chordRoots = [41.20, 51.91, 61.74, 41.20]; 
+        const totalSections = chordRoots.length;
+        const sectionDuration = totalDuration / totalSections;
+
+        // Create 3 parallel oscillator layers to build a warm, rich musical texture (Pad)
+        const layers = [1.0, 1.5, 2.0]; // Root, Perfect 5th, Octave
+
+        layers.forEach((multiplier, layerIdx) => {
+            const osc = this.audioCtx.createOscillator();
+            const gain = this.audioCtx.createGain();
+
+            osc.type = 'sine'; // Pure elements for calm, liquid smooth playback
+            
+            // Initial volume envelope configurations
+            gain.gain.setValueAtTime(0, now);
+            gain.gain.linearRampToValueAtTime(0.15 / layers.length, now + 1.5); // Smooth fade-in
+
+            // Schedule the harmonic chord progression notes over the timeline sequence
+            for (let i = 0; i < totalSections; i++) {
+                const targetFreq = chordRoots[i] * multiplier;
+                const startTime = now + (i * sectionDuration);
+                
+                // Gently slide frequencies to create an elegant evolving sci-fi portamento
+                osc.frequency.setTargetAtTime(targetFreq, startTime, 0.8);
+            }
+
+            // Smooth fade-out envelope at the video tail end
+            const endTime = now + totalDuration;
+            gain.gain.setTargetAtTime(0, endTime - 0.5, 0.1);
+
+            osc.connect(gain);
+            gain.connect(this.mainGainNode);
+            
+            osc.start(now);
+            osc.stop(endTime);
+
+            this.oscillators.push(osc);
+        });
+    }
+
+    stop() {
+        this.oscillators.forEach(osc => {
+            try { osc.stop(); osc.disconnect(); } catch(e) {}
+        });
+        this.oscillators = [];
+    }
+}
+
+// --- 2. Particle & Mesh Background System (Full-screen Space Grid) ---
+class ParticleSystem {
+    constructor(width, height) {
+        this.width = width;
+        this.height = height;
+        this.gridLines = [];
+        this.particles = [];
+        this.maxParticles = 40;
+        this.initGrid();
+    }
+
+    initGrid() {
+        this.gridLines = [];
+        for (let i = 0; i < this.width; i += 120) {
+            this.gridLines.push({ x1: i, y1: 0, x2: i, y2: this.height });
+        }
+        for (let j = 0; j < this.height; j += 120) {
+            this.gridLines.push({ x1: 0, y1: j, x2: this.width, y2: j });
+        }
+    }
+
+    spawnParticle() {
+        if (this.particles.length > this.maxParticles) return;
+        if (Math.random() >= 0.3) return;
+
+        const isVertical = Math.random() > 0.5;
+        this.particles.push({
+            x: Math.floor(Math.random() * (this.width / 120)) * 120,
+            y: Math.floor(Math.random() * (this.height / 120)) * 120,
+            vx: isVertical ? 0 : (Math.random() > 0.5 ? 4 : -4),
+            vy: isVertical ? (Math.random() > 0.5 ? 4 : -4) : 0,
+            hue: Math.random() > 0.5 ? 195 : 305, // Harmonized Cyan / Pink Magenta
+            life: Math.random() * 140 + 80,
+            maxLife: 220
+        });
+    }
+
+    updateAndRender(context) {
+        // Render tech background structural grid meshes
+        context.lineWidth = 1;
+        context.strokeStyle = "rgba(45, 55, 95, 0.12)";
+        for (let i = 0; i < this.gridLines.length; i++) {
+            const line = this.gridLines[i];
+            context.beginPath(); context.moveTo(line.x1, line.y1); context.lineTo(line.x2, line.y2); context.stroke();
+        }
+
+        // Simulating flow line streams safely
+        this.spawnParticle();
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            const p = this.particles[i];
+            p.x += p.vx; p.y += p.vy; p.life--;
+
+            if (p.life <= 0) {
+                this.particles.splice(i, 1);
+                continue;
+            }
+
+            const alpha = p.life / p.maxLife;
+            const gradient = context.createLinearGradient(p.x, p.y, p.x - p.vx * 5, p.y - p.vy * 5);
+            gradient.addColorStop(0, `hsla(${p.hue}, 100%, 75%, ${alpha})`);
+            gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`);
+
+            context.lineWidth = 2.0;
+            context.strokeStyle = gradient;
+            context.beginPath(); context.moveTo(p.x, p.y); context.lineTo(p.x - p.vx * 15, p.y - p.vy * 15); context.stroke();
+        }
+    }
+}
+
+// --- 3. Sorting Execution Engine (O(N log N) Complete Array Trace Cache) ---
+class SortingEngine {
+    constructor(totalElements) {
+        this.totalElements = totalElements;
+        this.initialArray = [];
+        this.snapshots = [];
+    }
+
+    generateShuffledData() {
+        this.initialArray = Array.from({ length: this.totalElements }, (_, i) => i);
+        for (let i = this.initialArray.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [this.initialArray[i], this.initialArray[j]] = [this.initialArray[j], this.initialArray[i]];
+        }
+    }
+
+    precalculateTraces() {
+        this.generateShuffledData();
+        this.snapshots = [];
+
+        const arrQuick = [...this.initialArray];
+        const arrHeap = [...this.initialArray];
+        
+        const quickStates = [];
+        const heapStates = [];
+
+        // QuickSort Trace Logs Generator
+        const quickSort = (arr, low, high) => {
+            if (low < high) {
+                let pIdx = partition(arr, low, high);
+                quickSort(arr, low, pIdx - 1);
+                quickSort(arr, pIdx + 1, high);
+            }
+        };
+        const partition = (arr, low, high) => {
+            let pivot = arr[high];
+            let i = low - 1;
+            for (let j = low; j < high; j++) {
+                if (arr[j] < pivot) {
+                    i++;
+                    [arr[i], arr[j]] = [arr[j], arr[i]];
+                    quickStates.push([...arr]);
+                }
+            }
+            [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+            quickStates.push([...arr]);
+            return i + 1;
+        };
+        quickSort(arrQuick, 0, arrQuick.length - 1);
+
+        // HeapSort Trace Logs Generator (Matches QuickSort processing duration smoothly)
+        const heapSort = (arr) => {
+            let n = arr.length;
+            for (let i = Math.floor(n / 2) - 1; i >= 0; i--) heapify(arr, n, i);
+            for (let i = n - 1; i > 0; i--) {
+                [arr[0], arr[i]] = [arr[i], arr[0]];
+                heapStates.push([...arr]);
+                heapify(arr, i, 0);
+            }
+        };
+        const heapify = (arr, n, i) => {
+            let largest = i;
+            let l = 2 * i + 1;
+            let r = 2 * i + 2;
+            if (l < n && arr[l] > arr[largest]) largest = l;
+            if (r < n && arr[r] > arr[largest]) largest = r;
+            if (largest !== i) {
+                [arr[i], arr[largest]] = [arr[largest], arr[i]];
+                heapStates.push([...arr]);
+                heapify(arr, n, largest);
+            }
+        };
+        heapSort(arrHeap);
+
+        const totalFrames = Math.max(quickStates.length, heapStates.length);
+        for (let i = 0; i < totalFrames; i++) {
+            const qSnap = quickStates[i] || quickStates[quickStates.length - 1];
+            const hSnap = heapStates[i] || heapStates[heapStates.length - 1];
+            this.snapshots.push({ left: qSnap, right: hSnap });
+        }
+        
+        this.quickTotalSteps = quickStates.length;
+        this.heapTotalSteps = heapStates.length;
+    }
+}
+
+// --- 4. Main Visualizer Application Core ---
+class VisualizerApp {
+    constructor() {
+        this.audio = new AudioManager();
+        this.background = new ParticleSystem(CANVAS_WIDTH, CANVAS_HEIGHT);
+        this.engine = new SortingEngine(TOTAL_ELEMENTS);
+
+        this.timelineState = "INTRO"; 
+        this.currentTimelineTime = 0;
+        this.sortingFrameIndex = 0;
+        this.rainbowOffset = 0;
+
+        this.recordedChunks = [];
+        this.mediaRecorder = null;
+    }
+
+    drawGlowText(text, x, y, fontSize, fontStyle, glowColor, textColor = "#ffffff") {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = glowColor;
+        ctx.fillStyle = textColor;
+        ctx.fillText(text, x, y);
+        ctx.fillText(text, x, y); 
+        ctx.restore();
+    }
+
+    render() {
+        // =====================================================================
+        // LAYER 1 (最底層): 全螢幕高速奔騰的動態彩虹河
+        // =====================================================================
+        this.rainbowOffset += 5.0;
+        for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+            const yCoord = 280 + idx * 3.7;
+            const targetHue = (idx / TOTAL_ELEMENTS) * 280 + this.rainbowOffset;
+            ctx.fillStyle = `hsl(${targetHue % 360}, 100%, 50%)`;
+            ctx.fillRect(0, yCoord, CANVAS_WIDTH, BAR_HEIGHT);
+        }
+
+        // =====================================================================
+        // LAYER 2 (中層): 覆蓋全螢幕科技黑控制牆體 + 電路網格 + 流光粒子
+        // =====================================================================
+        // 使用 globalCompositeOperation 確保粒子與網格能原生附著在黑牆表面並在全螢幕閃爍
+        ctx.fillStyle = 'rgba(5, 5, 11, 0.85)';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+        this.background.updateAndRender(ctx);
+
+        // =====================================================================
+        // LAYER 3 (頂層): 幾何遮罩反轉 (只把「非窗口」的實體牆面塗黑，開放 Bar 為窗口)
+        // =====================================================================
+        if (this.timelineState === "SORTING" || this.timelineState === "HOLD") {
+            const opIdx = Math.min(this.sortingFrameIndex, this.engine.snapshots.length - 1);
+            const op = this.engine.snapshots[opIdx];
+            
+            ctx.fillStyle = '#05050b'; // 實心背景牆色，用來遮蔽非窗口區域
+
+            for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+                const yCoord = 280 + idx * 3.7;
+                const maxBarWidth = 460;
+
+                // 左側快速排序幾何透視 (等長外側塗黑，內側留白作為透視窗口)
+                const qVal = op.left[idx];
+                const qWidth = ((qVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+                // 塗黑左邊界到窗口起點
+                ctx.fillRect(MID_X - maxBarWidth - 50, yCoord, maxBarWidth - qWidth + 50, BAR_HEIGHT);
+
+                // 右側堆積排序幾何透視
+                const hVal = op.right[idx];
+                const hWidth = ((hVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+                // 塗黑窗口終點到右邊界
+                ctx.fillRect(MID_X + hWidth, yCoord, maxBarWidth - hWidth + 50, BAR_HEIGHT);
+            }
+        } else if (this.timelineState === "INTRO" || this.timelineState === "OUTRO") {
+            // 在 Intro 與 Outro 狀態下，將中央工作區完全塗黑，確保字體乾淨清晰
+            ctx.fillStyle = '#05050b';
+            ctx.fillRect(0, 240, CANVAS_WIDTH, 1480);
+        }
+
+        // =====================================================================
+        // LAYER 4: 靜態 UI 霓虹文字面版疊加 (完美保留原文字風格)
+        // =====================================================================
+        if (this.timelineState === "INTRO") {
+            this.drawGlowText("Sorting Visualizer", MID_X, 120, 24, "300", "rgba(0,0,0,0)", "#666688");
+            this.drawGlowText("Quick Sort vs Heap Sort", MID_X, 160, 18, "400", "rgba(0,0,0,0)", "#444466");
+            this.drawGlowText("QUICK", MID_X, 830, 95, "bold", "#ff2a5f");
+            this.drawGlowText("VS", MID_X, 960, 45, "italic", "#a020f0");
+            this.drawGlowText("HEAP", MID_X, 1090, 95, "bold", "#00f0ff");
+
+            this.currentTimelineTime += 1 / FPS;
+            if (this.currentTimelineTime >= INTRO_DURATION) {
+                this.timelineState = "SORTING";
+                this.currentTimelineTime = 0;
+            }
+        } 
+        else if (this.timelineState === "SORTING" || this.timelineState === "HOLD") {
+            ctx.strokeStyle = "rgba(255,255,255,0.15)";
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(MID_X, 280); ctx.lineTo(MID_X, 1700); ctx.stroke();
+
+            this.drawGlowText("SORTING VISUALIZER", MID_X, 120, 36, "bold", "#a020f0");
+            this.drawGlowText("QUICK SORT   vs   HEAP SORT", MID_X, 180, 20, "bold", "rgba(0,0,0,0)", "#8888aa");
+            this.drawGlowText("QUICK SORT", 260, 250, 24, "bold", "#ff2a5f", "#ff5588");
+            this.drawGlowText("HEAP SORT", 820, 250, 24, "bold", "#00f0ff", "#55ffff");
+            this.drawGlowText("VS", MID_X, 960, 22, "bold", "#ffffff");
+            this.drawGlowText("Comparing algorithms...", 280, 1750, 18, "400", "rgba(0,0,0,0)", "#00f0ff");
+            this.drawGlowText(`${TOTAL_ELEMENTS} elements per side`, 800, 1750, 18, "400", "rgba(0,0,0,0)", "#ff2a5f");
+
+            if (this.timelineState === "SORTING") {
+                let stepsPerFrame = 2;
+                if (this.sortingFrameIndex > this.engine.quickTotalSteps || this.sortingFrameIndex > this.engine.heapTotalSteps) {
+                    stepsPerFrame = 8; // 智慧非同步演算法動態對齊加速
+                }
+                this.sortingFrameIndex += stepsPerFrame;
+
+                if (this.sortingFrameIndex >= this.engine.snapshots.length) {
+                    this.timelineState = "HOLD";
+                    this.currentTimelineTime = 0;
+                }
+            } else if (this.timelineState === "HOLD") {
+                this.currentTimelineTime += 1 / FPS;
+                if (this.currentTimelineTime >= HOLD_DURATION) {
+                    this.timelineState = "OUTRO";
+                    this.currentTimelineTime = 0;
+                }
+            }
+        } 
+        else if (this.timelineState === "OUTRO") {
+            this.drawGlowText("THANKS", MID_X, 820, 90, "bold", "#00f0ff");
+            this.drawGlowText("FOR", MID_X, 960, 60, "bold", "#a020f0");
+            this.drawGlowText("WATCHING", MID_X, 1100, 90, "bold", "#ff2a5f");
+
+            this.currentTimelineTime += 1 / FPS;
+            if (this.currentTimelineTime >= OUTRO_DURATION) {
+                this.timelineState = "FINISHED";
+                if (this.mediaRecorder && this.mediaRecorder.state !== "inactive") {
+                    this.mediaRecorder.stop();
+                }
+                this.audio.stop();
+                statusText.innerText = "Export Complete!";
+                startBtn.disabled = false;
+                cancelAnimationFrame(this.animationFrameId);
+                return;
+            }
+        }
+
+        if (this.timelineState !== "FINISHED") {
+            this.animationFrameId = requestAnimationFrame(() => this.render());
+        }
+    }
+
+    start() {
+        startBtn.disabled = true;
+        statusText.innerText = "Pre-baking Tracks & Recording Native 60 FPS Session...";
+
+        // 1. All expensive math sorting matrices run exactly ONCE here to prevent frame-drops
+        this.engine.precalculateTraces();
+        
+        // 2. Schedule the elegant, calm cinematic soundtrack to perfectly span the timeline duration
+        const estimatedSortingSeconds = (this.engine.snapshots.length / 2) / FPS; 
+        const totalVideoDuration = INTRO_DURATION + estimatedSortingSeconds + HOLD_DURATION + OUTRO_DURATION;
+        this.audio.schedulePeacefulMelody(totalVideoDuration);
+
+        this.timelineState = "INTRO";
+        this.currentTimelineTime = 0;
+        this.sortingFrameIndex = 0;
+        this.recordedChunks = [];
+
+        const stream = canvas.captureStream(FPS);
+        if (this.audio.audioCtx) {
+            const audioDestination = this.audio.audioCtx.createMediaStreamDestination();
+            this.audio.mainGainNode.connect(audioDestination);
+            stream.addTrack(audioDestination.stream.getAudioTracks()[0]);
+        }
+
+        try {
+            this.mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm; codecs=vp9' });
+        } catch (e) {
+            this.mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+        }
+
+        this.mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) this.recordedChunks.push(e.data);
+        };
+
+        this.mediaRecorder.onstop = () => {
+            const blob = new Blob(this.recordedChunks, { type: 'video/mp4' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Sorting_Visualizer_Fixed_${Date.now()}.mp4`;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+            }, 100);
+        };
+
+        this.mediaRecorder.start();
+        if (this.animationFrameId) cancelAnimationFrame(this.animationFrameId);
+        this.render();
+    }
+}
+
+// --- Bootstrap Trigger App Instantiation ---
+const app = new VisualizerApp();
+startBtn.addEventListener('click', () => app.start());
+

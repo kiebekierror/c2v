@@ -1,0 +1,380 @@
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('start-btn');
+        const statusText = document.getElementById('status');
+
+        // --- Configuration Constants ---
+        const FPS = 60;
+        const BAR_HEIGHT = 4;        // Rainbow segment height
+        const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); // ~383 elements
+        const CANVAS_WIDTH = 1080;
+        const CANVAS_HEIGHT = 1920;
+        const MID_X = CANVAS_WIDTH / 2;
+
+        // --- Timeline Settings (Seconds) ---
+        const INTRO_DURATION = 2.0;
+        const OUTRO_DURATION = 0.8;
+
+        // --- Global State Variables ---
+        let currentTimelineTime = 0;
+        let timelineState = "INTRO"; // INTRO, SORTING, OUTRO, FINISHED
+        let animationFrameId = null;
+        let rainbowOffset = 0;
+        
+        // Media Recorder variables
+        let mediaRecorder = null;
+        let recordedChunks = [];
+
+        // --- Circuit Background Grid Generation ---
+        const gridLines = [];
+        function initBackgroundGrid() {
+            // Horizontal and vertical grid paths imitating a circuit board
+            for (let i = 0; i < CANVAS_WIDTH; i += 100) {
+                gridLines.push({ x1: i, y1: 0, x2: i, y2: CANVAS_HEIGHT, alpha: 0.04 });
+            }
+            for (let j = 0; j < CANVAS_HEIGHT; j += 100) {
+                gridLines.push({ x1: 0, y1: j, x2: CANVAS_WIDTH, y2: j, alpha: 0.04 });
+            }
+        }
+        
+        // Cyber neon particles flowing along the grid
+        const particles = [];
+        function spawnParticle() {
+            if (particles.length > 40) return;
+            const isVertical = Math.random() > 0.5;
+            let x = Math.floor(Math.random() * (CANVAS_WIDTH / 100)) * 100;
+            let y = Math.floor(Math.random() * (CANVAS_HEIGHT / 100)) * 100;
+            particles.push({
+                x: x, y: y,
+                vx: isVertical ? 0 : (Math.random() > 0.5 ? 4 : -4),
+                vy: isVertical ? (Math.random() > 0.5 ? 4 : -4) : 0,
+                length: Math.random() * 80 + 40,
+                hue: Math.random() > 0.5 ? 190 : 320, // Cyan or Pink/Purple
+                life: Math.random() * 150 + 50
+            });
+        }
+
+        // --- Algorithm Visualization States ---
+        let leftData = [];
+        let rightData = [];
+        let leftStates = [];  // Status tracking for rendering colors if needed
+        let rightStates = [];
+        let sortingOperations = []; // Queue containing visualization snapshots
+        let sortingFrameIndex = 0;
+
+        function initData() {
+            leftData = [];
+            rightData = [];
+            for (let i = 0; i < TOTAL_ELEMENTS; i++) {
+                leftData.push(i);
+            }
+            // Shuffle data randomly
+            for (let i = leftData.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [leftData[i], leftData[j]] = [leftData[j], leftData[i]];
+            }
+            rightData = [...leftData]; // Clone identity for fair match
+            leftStates = new Array(TOTAL_ELEMENTS).fill(0);
+            rightStates = new Array(TOTAL_ELEMENTS).fill(0);
+        }
+
+        // --- Algorithm Generator Functions (Pre-calculation) ---
+        function precalculateSorts() {
+            sortingOperations = [];
+            
+            // Temporary arrays for tracing steps
+            let arrQuick = [...leftData];
+            let arrBubble = [...rightData];
+            
+            let quickSnapshots = [];
+            let bubbleSnapshots = [];
+
+            // 1. Trace QuickSort (In-Place)
+            function quickSortTrace(arr, low, high) {
+                if (low < high) {
+                    let pIdx = partition(arr, low, high);
+                    quickSortTrace(arr, low, pIdx - 1);
+                    quickSortTrace(arr, pIdx + 1, high);
+                }
+            }
+            function partition(arr, low, high) {
+                let pivot = arr[high];
+                let i = low - 1;
+                for (let j = low; j < high; j++) {
+                    if (arr[j] < pivot) {
+                        i++;
+                        [arr[i], arr[j]] = [arr[j], arr[i]];
+                        quickSnapshots.push({ arr: [...arr], active: [i, j] });
+                    }
+                }
+                [arr[i + 1], arr[high]] = [arr[high], arr[i + 1]];
+                quickSnapshots.push({ arr: [...arr], active: [i + 1, high] });
+                return i + 1;
+            }
+            quickSortTrace(arrQuick, 0, arrQuick.length - 1);
+
+            // 2. Trace BubbleSort
+            let bLen = arrBubble.length;
+            for (let i = 0; i < bLen; i++) {
+                let swapped = false;
+                for (let j = 0; j < bLen - i - 1; j++) {
+                    // Control processing density to visually balance with quicksort speed
+                    if (j % 2 === 0) { 
+                        bubbleSnapshots.push({ arr: [...arrBubble], active: [j, j + 1] });
+                    }
+                    if (arrBubble[j] > arrBubble[j + 1]) {
+                        [arrBubble[j], arrBubble[j + 1]] = [arrBubble[j + 1], arrBubble[j]];
+                        swapped = true;
+                    }
+                }
+                if (!swapped) break;
+            }
+
+            // Pad the shorter timeline queue to keep animation symmetric
+            const maxFrames = Math.max(quickSnapshots.length, bubbleSnapshots.length);
+            
+            for (let i = 0; i < maxFrames; i++) {
+                let qSnap = quickSnapshots[i] || quickSnapshots[quickSnapshots.length - 1];
+                let bSnap = bubbleSnapshots[i] || bubbleSnapshots[bubbleSnapshots.length - 1];
+                sortingOperations.push({
+                    left: qSnap.arr,
+                    leftActive: qSnap.active,
+                    right: bSnap.arr,
+                    rightActive: bSnap.active
+                });
+            }
+        }
+
+        // --- Core Text Renderer Helpers ---
+        function drawGlowText(text, x, y, fontSize, fontStyle, glowColor, textColor = "#ffffff") {
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+            
+            // Text shadow layout
+            ctx.shadowBlur = 30;
+            ctx.shadowColor = glowColor;
+            ctx.fillStyle = textColor;
+            ctx.fillText(text, x, y);
+            ctx.fillText(text, x, y); // Double layer render to intensify glow
+            ctx.restore();
+        }
+
+        // --- Core Draw Loops ---
+        function updateAndRender() {
+            // 1. Base Tech Background (The "Deep Black")
+            ctx.fillStyle = '#05050b';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            // Draw circuit grid lines
+            ctx.lineWidth = 1;
+            gridLines.forEach(line => {
+                ctx.strokeStyle = `rgba(50, 60, 100, ${line.alpha})`;
+                ctx.beginPath();
+                ctx.moveTo(line.x1, line.y1);
+                ctx.lineTo(line.x2, line.y2);
+                ctx.stroke();
+            });
+
+            // Update & Draw Flow Particles
+            if (Math.random() < 0.4) spawnParticle();
+            particles.forEach((p, idx) => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life--;
+                
+                let gradient = ctx.createLinearGradient(p.x, p.y, p.x - p.vx*5, p.y - p.vy*5);
+                gradient.addColorStop(0, `hsla(${p.hue}, 100%, 70%, ${p.life / 200})`);
+                gradient.addColorStop(1, `hsla(${p.hue}, 100%, 50%, 0)`);
+                
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = gradient;
+                ctx.beginPath();
+                ctx.moveTo(p.x, p.y);
+                ctx.lineTo(p.x - p.vx * 15, p.y - p.vy * 15);
+                ctx.stroke();
+
+                if (p.life <= 0) particles.splice(idx, 1);
+            });
+
+            // 2. Animate Rainbow Shift Sequence
+            rainbowOffset += 0.8;
+
+            // 3. Finite State Machine for Video Timeline
+            if (timelineState === "INTRO") {
+                // Header Meta
+                drawGlowText("Sorting Visualizer", MID_X, 120, 24, "300", "rgba(0,0,0,0)", "#666688");
+                drawGlowText("Quick Sort vs Bubble Sort", MID_X, 160, 18, "400", "rgba(0,0,0,0)", "#444466");
+
+                // Title Neon Text Splash
+                drawGlowText("SORTING", MID_X, 850, 85, "bold", "#ff2a5f");
+                drawGlowText("VISUALIZER", MID_X, 980, 85, "bold", "#00f0ff");
+                
+                drawGlowText("QUICK SORT", MID_X - 250, 1200, 28, "bold", "#ff2a5f", "#ff4070");
+                drawGlowText("vs", MID_X, 1200, 24, "italic", "rgba(0,0,0,0)", "#666688");
+                drawGlowText("BUBBLE SORT", MID_X + 250, 1200, 28, "bold", "#00f0ff", "#33f0ff");
+
+                currentTimelineTime += 1 / FPS;
+                if (currentTimelineTime >= INTRO_DURATION) {
+                    timelineState = "SORTING";
+                    currentTimelineTime = 0;
+                }
+            } 
+            else if (timelineState === "SORTING") {
+                // Persistent Title Overhead
+                drawGlowText("SORTING VISUALIZER", MID_X, 120, 36, "bold", "#a020f0");
+                drawGlowText("QUICK SORT   vs   BUBBLE SORT", MID_X, 180, 20, "bold", "rgba(0,0,0,0)", "#8888aa");
+
+                // Draw central axis dividing line
+                ctx.strokeStyle = "rgba(255,255,255,0.15)";
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(MID_X, 280);
+                ctx.lineTo(MID_X, 1700);
+                ctx.stroke();
+
+                // Get Current Sorting Snapshots
+                let op = sortingOperations[sortingFrameIndex];
+                if (!op) {
+                    // Sorting phase finalized
+                    timelineState = "OUTRO";
+                    currentTimelineTime = 0;
+                    return;
+                }
+
+                // Subtitle Info Tags
+                drawGlowText("Comparing algorithms...", 280, 1750, 18, "400", "rgba(0,0,0,0)", "#00f0ff");
+                drawGlowText(`${TOTAL_ELEMENTS} elements per side`, 800, 1750, 18, "400", "rgba(0,0,0,0)", "#ff2a5f");
+
+                // Render Left Columns (QuickSort Visualizer Window)
+                for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+                    let value = op.left[idx];
+                    let yCoord = 280 + idx * 3.7; 
+                    let maxBarWidth = 460;
+                    let currentBarWidth = ((value + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+                    
+                    // Render rainbow fill slice mapping target values to HSL ranges
+                    let targetHue = (value / TOTAL_ELEMENTS) * 280 + rainbowOffset; 
+                    ctx.fillStyle = `hsl(${targetHue % 360}, 100%, 50%)`;
+                    
+                    // Draw mirror left canvas bars anchoring outward from middle axis center
+                    ctx.fillRect(MID_X - currentBarWidth, yCoord, currentBarWidth, BAR_HEIGHT);
+
+                    // Add dynamic black window masks overriding core layer to build step lines
+                    ctx.fillStyle = "#05050b";
+                    ctx.fillRect(MID_X - maxBarWidth - 50, yCoord, maxBarWidth - currentBarWidth + 50, BAR_HEIGHT);
+                }
+
+                // Render Right Columns (BubbleSort Visualizer Window)
+                for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+                    let value = op.right[idx];
+                    let yCoord = 280 + idx * 3.7;
+                    let maxBarWidth = 460;
+                    let currentBarWidth = ((value + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+
+                    let targetHue = (value / TOTAL_ELEMENTS) * 280 + rainbowOffset;
+                    ctx.fillStyle = `hsl(${targetHue % 360}, 100%, 50%)`;
+                    
+                    // Draw mirror right canvas bars anchoring outward from center
+                    ctx.fillRect(MID_X, yCoord, currentBarWidth, BAR_HEIGHT);
+
+                    // Mask window overlay
+                    ctx.fillStyle = "#05050b";
+                    ctx.fillRect(MID_X + currentBarWidth, yCoord, maxBarWidth - currentBarWidth + 50, BAR_HEIGHT);
+                }
+
+                // Algorithm Headers Overlay
+                drawGlowText("QUICK SORT", 260, 250, 24, "bold", "#ff2a5f", "#ff5588");
+                drawGlowText("BUBBLE SORT", 820, 250, 24, "bold", "#00f0ff", "#55ffff");
+                drawGlowText("VS", MID_X, 960, 22, "bold", "#ffffff");
+
+                // Step speed logic controller
+                // QuickSort finishes instantly at 1x frame execution rate, increment fast
+                sortingFrameIndex += 4; 
+            } 
+            else if (timelineState === "OUTRO") {
+                // Smooth Outro Screen Clear Transitions
+                drawGlowText("THANKS", MID_X, 820, 90, "bold", "#00f0ff");
+                drawGlowText("FOR", MID_X, 960, 60, "bold", "#a020f0");
+                drawGlowText("WATCHING", MID_X, 1100, 90, "bold", "#ff2a5f");
+
+                currentTimelineTime += 1 / FPS;
+                if (currentTimelineTime >= OUTRO_DURATION) {
+                    timelineState = "FINISHED";
+                    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+                        mediaRecorder.stop();
+                    }
+                    statusText.innerText = "Export Complete! Video downloaded automatically.";
+                    startBtn.disabled = false;
+                    cancelAnimationFrame(animationFrameId);
+                    return;
+                }
+            }
+
+            if (timelineState !== "FINISHED") {
+                animationFrameId = requestAnimationFrame(updateAndRender);
+            }
+        }
+
+        // --- Stream Recorder Integration Logic ---
+        startBtn.addEventListener('click', () => {
+            startBtn.disabled = true;
+            statusText.innerText = "Processing & Recording Active (60 FPS)...";
+            
+            // Initialization state components
+            initData();
+            precalculateSorts();
+            sortingFrameIndex = 0;
+            currentTimelineTime = 0;
+            timelineState = "INTRO";
+            recordedChunks = [];
+
+            // Capture Canvas Stream at specific 60 FPS target rate
+            const stream = canvas.captureStream(FPS);
+            
+            // Choose optimal web container codec formats supported across standard platforms
+            const options = { mimeType: 'video/webm; codecs=vp9' };
+            try {
+                mediaRecorder = new MediaRecorder(stream, options);
+            } catch (e) {
+                // Fallback option container check if VP9 codec lacks support
+                mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+            }
+
+            mediaRecorder.ondataavailable = (event) => {
+                if (event.data && event.data.size > 0) {
+                    recordedChunks.push(event.data);
+                }
+            };
+
+            mediaRecorder.onstop = () => {
+                // Automatically convert recorded raw cache data segments to downloadable file pointer URL
+                const blob = new Blob(recordedChunks, { type: 'video/mp4' });
+                const url = URL.createObjectURL(blob);
+                
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Sorting_Visualizer_${Date.now()}.mp4`;
+                document.body.appendChild(a);
+                a.click();
+                
+                // Clean browser memory allocations safely
+                setTimeout(() => {
+                    document.body.removeChild(a);
+                    window.URL.revokeObjectURL(url);
+                }, 100);
+            };
+
+            // Start Recorder Pipeline Sequence
+            mediaRecorder.start();
+            
+            // Fire System Render Animation Engine Frame Core loops
+            if (animationFrameId) cancelAnimationFrame(animationFrameId);
+            updateAndRender();
+        });
+
+        // Initialize background environment variables on document read setup
+        initBackgroundGrid();
+
+
