@@ -1,0 +1,9 @@
+{
+  "name": "rainbow-sorting-export",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "export": "node node/export.mjs"
+  }
+}
+

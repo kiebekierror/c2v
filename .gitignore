@@ -1,4 +1,9 @@
 gited/
 project/
 v1/
+node_modules/
+.git/
+frames/
+
+package-lock.json
 
