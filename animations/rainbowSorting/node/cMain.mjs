@@ -1,6 +1,6 @@
-const { createCanvas } = require('canvas');
-const { spawn } = require('child_process');
-const fs = require('fs');
+import { createCanvas } from 'canvas';
+import { spawn } from 'child_process';
+import fs from 'fs';
 
 // --- Configuration Constants ---
 const FPS = 60;
@@ -241,8 +241,8 @@ class VisualizerApp {
 
         // Typography Overlays & State Management
         if (this.timelineState === "INTRO") {
-            this.drawGlowText("Sorting Visualizer", MID_X, 120, 24, "300", "rgba(0,0,0,0)", "#dddddd");
-            this.drawGlowText("Quick Sort vs Heap Sort", MID_X, 160, 18, "400", "rgba(0,0,0,0)", "#dddddd");
+            // this.drawGlowText("Sorting Visualizer", MID_X, 120, 24, "300", "rgba(0,0,0,0)", "#dddddd");
+            // this.drawGlowText("Quick Sort vs Heap Sort", MID_X, 160, 18, "400", "rgba(0,0,0,0)", "#dddddd");
             this.drawGlowText("QUICK", MID_X, 830, 95, "bold", "#ff2a5f");
             this.drawGlowText("VS", MID_X, 960, 45, "italic", "#a020f0");
             this.drawGlowText("HEAP", MID_X, 1090, 95, "bold", "#00f0ff");
@@ -289,7 +289,7 @@ class VisualizerApp {
             this.drawGlowText("THANKS", MID_X, 760, 90, "bold", "#00f0ff");
             this.drawGlowText("FOR", MID_X, 900, 60, "bold", "#a020f0");
             this.drawGlowText("WATCHING", MID_X, 1040, 90, "bold", "#ff2a5f");
-            this.drawGlowText("MAKE BY AI", MID_X, 1220, 22, "normal", "rgba(0,0,0,0)", "#ffffff");
+            this.drawGlowText("Created by AI", MID_X, 1220, 44, "normal", "rgba(0,0,0,0)", "#ffffff");
 
             this.currentTimelineTime += 1 / FPS;
             if (this.currentTimelineTime >= OUTRO_DURATION) {
