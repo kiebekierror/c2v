@@ -285,6 +285,15 @@ class VisualizerApp {
         ctx.restore();
     }
 
+// 在 main.js 的 render 循環中
+async sendFrameToPipe(blob) {
+    await fetch('http://localhost:3000', {
+        method: 'POST',
+        body: blob,
+        headers: { 'Content-Type': 'application/octet-stream' }
+    });
+}
+    
     render() {
         // =====================================================================
         // LAYER 1: Base Dark Tech Core Wall Clear Pass
@@ -398,6 +407,10 @@ class VisualizerApp {
                 return;
             }
         }
+        
+        canvas.toBlob(async (blob) => {
+            await this.sendFrameToPipe(blob);
+        }, 'image/png');
 
         if (this.timelineState !== "FINISHED") {
             this.animationFrameId = requestAnimationFrame(() => this.render());
