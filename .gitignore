@@ -6,4 +6,6 @@ node_modules/
 frames/
 
 package-lock.json
+*.mp4
+*.webm
 

@@ -1,0 +1,142 @@
+// --- Configuration Constants ---
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const startBtn = document.getElementById('start-btn');
+const statusText = document.getElementById('status');
+
+const FPS = 60;
+const BAR_HEIGHT = 4;        
+const TOTAL_ELEMENTS = Math.floor((1920 - 1) / 5); 
+const CANVAS_WIDTH = 1080;
+const CANVAS_HEIGHT = 1920;
+const MID_X = CANVAS_WIDTH / 2;
+
+const INTRO_DURATION = 2.0;
+const HOLD_DURATION = 2.0;   
+const OUTRO_DURATION = 2.0;
+
+// ... (AudioManager 與 ParticleSystem 類別保持不變，此處省略以節省篇幅) ...
+
+// --- 4. Main Visualizer Application Core ---
+class VisualizerApp {
+    constructor() {
+        this.audio = new AudioManager();
+        this.background = new ParticleSystem(CANVAS_WIDTH, CANVAS_HEIGHT);
+        this.engine = new SortingEngine(TOTAL_ELEMENTS);
+
+        this.timelineState = "INTRO"; 
+        this.currentTimelineTime = 0;
+        this.sortingFrameIndex = 0;
+        
+        this.leftRainbowOffset = 0;
+        this.rightRainbowOffset = 0;
+        this.leftSpeed = 4.5;
+        this.rightSpeed = 4.5;
+
+        // Export configuration
+        this.isExporting = true; // 設定為 true 以啟用 Pipe 模式
+        this.pendingFrames = 0;
+    }
+
+    // New: Pipe to Server Method
+    async sendFrameToPipe(blob) {
+        if (this.pendingFrames > 5) return; // Backpressure control
+        this.pendingFrames++;
+        try {
+            await fetch('http://localhost:3000/pipe', {
+                method: 'POST',
+                body: blob
+            });
+        } catch (err) {
+            console.error("Pipe error:", err);
+        } finally {
+            this.pendingFrames--;
+        }
+    }
+
+    async finishExport() {
+        await fetch('http://localhost:3000/finish', { method: 'POST' });
+        statusText.innerText = "Export Complete!";
+    }
+
+    drawGlowText(text, x, y, fontSize, fontStyle, glowColor, textColor = "#ffffff") {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = `${fontStyle} ${fontSize}px 'Helvetica Neue', Arial, sans-serif`;
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = glowColor;
+        ctx.fillStyle = textColor;
+        ctx.fillText(text, x, y);
+        ctx.restore();
+    }
+    
+    render() {
+        ctx.fillStyle = '#05050b';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+        if (this.timelineState === "SORTING" || this.timelineState === "HOLD") {
+            const opIdx = Math.min(this.sortingFrameIndex, this.engine.snapshots.length - 1);
+            const op = this.engine.snapshots[opIdx];
+            this.leftRainbowOffset += this.leftSpeed;
+            this.rightRainbowOffset += this.rightSpeed;
+
+            for (let idx = 0; idx < TOTAL_ELEMENTS; idx++) {
+                const yCoord = 280 + idx * 3.7;
+                const maxBarWidth = 460;
+                const qVal = op.left[idx];
+                const qWidth = ((qVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+                ctx.fillStyle = `hsl(${(qVal / TOTAL_ELEMENTS) * 280 + this.leftRainbowOffset % 360}, 100%, 65%)`;
+                ctx.fillRect(MID_X - qWidth, yCoord, qWidth, BAR_HEIGHT);
+
+                const hVal = op.right[idx];
+                const hWidth = ((hVal + 1) / TOTAL_ELEMENTS) * maxBarWidth;
+                ctx.fillStyle = `hsl(${(hVal / TOTAL_ELEMENTS) * 280 + this.rightRainbowOffset % 360}, 100%, 65%)`;
+                ctx.fillRect(MID_X, yCoord, hWidth, BAR_HEIGHT);
+            }
+        }
+
+        this.background.updateAndRender(ctx);
+
+        // UI Logic (維持原樣...)
+        if (this.timelineState === "INTRO") {
+            // ... (Intro draw calls)
+            this.currentTimelineTime += 1 / FPS;
+            if (this.currentTimelineTime >= INTRO_DURATION) { this.timelineState = "SORTING"; this.currentTimelineTime = 0; }
+        } else if (this.timelineState === "SORTING" || this.timelineState === "HOLD") {
+            // ... (Sorting draw calls)
+            if (this.timelineState === "SORTING") {
+                this.sortingFrameIndex += 2;
+                if (this.sortingFrameIndex >= this.engine.snapshots.length) { this.timelineState = "HOLD"; this.currentTimelineTime = 0; }
+            } else if (this.timelineState === "HOLD") {
+                this.currentTimelineTime += 1 / FPS;
+                if (this.currentTimelineTime >= HOLD_DURATION) { this.timelineState = "OUTRO"; this.currentTimelineTime = 0; }
+            }
+        } else if (this.timelineState === "OUTRO") {
+            // ... (Outro draw calls)
+            this.currentTimelineTime += 1 / FPS;
+            if (this.currentTimelineTime >= OUTRO_DURATION) {
+                this.timelineState = "FINISHED";
+                this.finishExport();
+                return;
+            }
+        }
+        
+        // Push frame to pipe
+        canvas.toBlob(blob => this.sendFrameToPipe(blob), 'image/png');
+
+        if (this.timelineState !== "FINISHED") {
+            this.animationFrameId = requestAnimationFrame(() => this.render());
+        }
+    }
+
+    start() {
+        startBtn.disabled = true;
+        this.engine.precalculateTraces();
+        this.render();
+    }
+}
+
+const app = new VisualizerApp();
+startBtn.addEventListener('click', () => app.start());
+
