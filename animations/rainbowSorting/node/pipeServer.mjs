@@ -10,7 +10,7 @@ const ffmpeg = spawn('ffmpeg', [
     '-c:v', 'libx264',
     '-pix_fmt', 'yuv420p',
     '-crf', '18',
-    'output.mp4'
+    './output.mp4'
 ]);
 
 const server = http.createServer((req, res) => {
