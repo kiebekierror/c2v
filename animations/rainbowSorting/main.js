@@ -217,7 +217,7 @@ class VisualizerApp {
         this.rightRainbowOffset = 0;
         this.leftSpeed = 4.5;
         this.rightSpeed = 4.5;
-        this.isExporting = true; // 啟用導出模式
+        this.isExporting = false; // 控制是否啟用導出模式，預設為關閉。
     }
 
     // --- Added Pipe Logic ---
@@ -300,13 +300,17 @@ class VisualizerApp {
             this.currentTimelineTime += 1 / FPS;
             if (this.currentTimelineTime >= OUTRO_DURATION) {
                 this.timelineState = "FINISHED";
-                this.finishExport();
+                if (this.isExporting) { // 僅在啟用匯出時才發送結束信號
+                    this.finishExport();
+                }
                 return;
             }
         }
         
-        // --- Pipe Output ---
-        canvas.toBlob(blob => this.sendFrameToPipe(blob), 'image/png');
+        if (this.isExporting) {
+            // --- Pipe Output ---
+            canvas.toBlob(blob => this.sendFrameToPipe(blob), 'image/png');
+        }
 
         if (this.timelineState !== "FINISHED") {
             this.animationFrameId = requestAnimationFrame(() => this.render());
