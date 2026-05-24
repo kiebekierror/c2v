@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reptile Cursor Effect</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #0b0f19;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            /*cursor: none; /* Hide original cursor */
+        }
+        .segment {
+            position: absolute;
+            background: #ffffff;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            box-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
+        }
+    </style>
+</head>
+<body>
+
+<script>
+    const segments = [];
+    const numSegments = 90; // Total segments of the reptile body
+    const segmentLength = 12; // Fixed distance between each segment
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    document.body.append(canvas);
+
+    // Mouse coordinates tracker
+    const mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+
+    canvas.width=window.innerWidth;
+    canvas.height=window.innerHeight;
+    // Track mouse movement
+    window.addEventListener('mousemove', (e) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+    });
+    ctx.fillStyle="white";
+    
+    function drawCircle(){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.beginPath();
+        // Initialize segments with custom scale (head to tail)
+        for (let i = 0; i < numSegments; i++) {
+            const div = ctx.arc(mouse.x, mouse.y, Math.PI*10, 0, 2*Math.PI);
+            
+            // Shape definition: head is large, body thickens slightly, tail tapers down
+            let size = 16;
+            if (i > 0) {
+                size = 14 * Math.cos((i / numSegments) * Math.PI * 0.5) + 2;
+            }
+            
+            // div.style.width = `${size}px`;
+            // div.style.height = `${size}px`;
+            // Make the tail more transparent
+            // div.style.opacity = 1 - (i / numSegments) * 0.7; 
+            
+            segments.push({
+                element: div,
+                x: mouse.x,
+                y: mouse.y
+            });
+        ctx.fill();
+        }
+    }
+
+    // Animation loop
+    function animate() {
+        drawCircle();
+        // 1. Head follows mouse with easing
+        segments[0].x += (mouse.x - segments[0].x) * 0.3;
+        segments[0].y += (mouse.y - segments[0].y) * 0.3;
+
+        // 2. Body segments follow the preceding one with constraints
+        for (let i = 1; i < numSegments; i++) {
+            const prev = segments[i - 1];
+            const curr = segments[i];
+
+            const dx = prev.x - curr.x;
+            const dy = prev.y - curr.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance > segmentLength) {
+                // Calculate the target position maintaining the fixed distance
+                const angle = Math.atan2(dy, dx);
+                curr.x = prev.x - Math.cos(angle) * segmentLength;
+                curr.y = prev.y - Math.sin(angle) * segmentLength;
+            }
+        }
+
+        // 3. Render styles
+        segments.forEach(seg => {
+            //seg.element.style.left = `${seg.x}px`;
+            //seg.element.style.top = `${seg.y}px`;
+        });
+
+        requestAnimationFrame(animate);
+    }
+
+    animate();
+</script>
+</body>
+</html>
+
+
+
