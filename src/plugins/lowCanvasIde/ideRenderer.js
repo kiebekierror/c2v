@@ -38,13 +38,11 @@ export class IdeRenderer {
         this.clipHeaderRegion(ctx, winX, winY, winW, IDE_SPACING.headerHeight, IDE_SPACING.radius);
         ctx.fillStyle = IDE_COLORS.headerBg;
         ctx.fillRect(winX, winY, winW, IDE_SPACING.headerHeight);
-        
+
         // Draw Mac Window Control Buttons
-        // The magic number 18 represents a fixed offset from the left edge for the buttons.
         this.drawWindowButtons(ctx, winX + 18, winY + IDE_SPACING.headerHeight / 2);
         
         // Draw Responsive Tabs
-        // The magic number 80 represents the starting X position for tabs after window buttons.
         this.drawTabs(ctx, winX + 80, winY, winW - 80, files, activeIndex);
         ctx.restore();
 
@@ -64,7 +62,6 @@ export class IdeRenderer {
 
         // 6. Render Code Text and Line Numbers
         this.drawCodeText(ctx, winX, contentY, contentH, codeLines);
-
         ctx.restore();
     }
 
@@ -78,7 +75,7 @@ export class IdeRenderer {
         ctx.quadraticCurveTo(x + w, y, x + w, y + r);
         ctx.lineTo(x + w, y + h - r);
         ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-        ctx.lineTo(x + r, y + h - r);
+        ctx.lineTo(x + r, y + h);
         ctx.quadraticCurveTo(x, y + h, x, y + h - r);
         ctx.lineTo(x, y + r);
         ctx.quadraticCurveTo(x, y, x + r, y);
@@ -106,7 +103,6 @@ export class IdeRenderer {
      */
     drawWindowButtons(ctx, startX, centerY) {
         const dots = [IDE_COLORS.btnRed, IDE_COLORS.btnYellow, IDE_COLORS.btnGreen];
-        
         dots.forEach((color, index) => {
             ctx.beginPath();
             ctx.arc(startX + (index * IDE_SPACING.windowButtonStep), centerY, IDE_SPACING.windowButtonRadius, 0, Math.PI * 2);
@@ -120,7 +116,6 @@ export class IdeRenderer {
      */
     drawTabs(ctx, startX, y, availWidth, files, activeIndex) {
         let currentX = startX;
-
         ctx.font = IDE_FONTS.tabFont;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -140,6 +135,7 @@ export class IdeRenderer {
                 ctx.save();
                 ctx.font = IDE_FONTS.tabFontBold;
             }
+     
             ctx.fillText(filename, currentX + (IDE_SPACING.tabWidth / 2), y + (IDE_SPACING.headerHeight / 2));
             if (isActive) ctx.restore();
 
@@ -155,7 +151,6 @@ export class IdeRenderer {
         const codeStartX = winX + IDE_SPACING.gutterWidth + IDE_SPACING.codeStartXOffset;
 
         ctx.textBaseline = 'middle';
-
         lines.forEach((line, index) => {
             const currentLineY = startY + (index * IDE_SPACING.lineHeight);
             if (currentLineY > contentY + contentH - IDE_SPACING.minCodeLineHeight) return;

@@ -11,7 +11,18 @@ canvas.height = window.innerHeight;
 const sourceFiles = {
     'index.html': ['<!DOCTYPE html>', '<html>', '<head>', '  <link rel="stylesheet" href="style.css">', '</head>', '<body>', '  <canvas id="stage"></canvas>', '  <script src="main.js"></script>', '</body>', '</html>'],
     'style.css': ['html, body {', '  margin: 0;', '  padding: 0;', '  background: #111;', '  overflow: hidden;', '}', '#stage {', '  width: 100vw;', '  height: 100vh;', '}'],
-    'main.js': ['import { RainbowSort } from "./sort.js";', 'const canvas = document.getElementById("stage");', 'const ctx = canvas.getContext("2d");', '', 'function init() {', '  const data = Array.from({ length: 360 }, (_, i) => i);', '  shuffle(data);', '  // Execute hard work...', '  RainbowSort.start(data);', '}']
+    'main.js': [
+        'import { RainbowSort } from "./sort.js";', 
+        'const canvas = document.getElementById("stage");', 
+        'const ctx = canvas.getContext("2d");', 
+        '', 
+        'function init() {', 
+        '  const data = Array.from({ length: 360 }, (_, i) => i);', 
+        '  shuffle(data);', 
+        '  // Execute hard work...', 
+        '  RainbowSort.start(data);', 
+        '}'
+    ]
 };
 
 const fileList = Object.keys(sourceFiles);
@@ -70,9 +81,8 @@ async function initIdePluginAndLoop() {
         loop(); // Start the animation loop after config is loaded
     } catch (error) {
         console.error('Failed to load IDE config:', error);
-        // Fallback or error handling
     }
 }
 
-initIdePluginAndLoop(); // Initialize the plugin and start the loop
+initIdePluginAndLoop();
 
