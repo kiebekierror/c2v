@@ -1,4 +1,4 @@
-import IdeRenderer from ideRenderer.js';
+import { IdeRenderer } from '../ideRenderer.js';
 const canvas = document.getElementById('videoCanvas');
 const ctx = canvas.getContext('2d');
 let ide; // Declare ide here, initialize after config loads
