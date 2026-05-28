@@ -1,4 +1,4 @@
-import { IDE_COLORS, IDE_SPACING, IDE_FONTS } from './ideConfig.js';
+import { IDE_COLORS, IDE_SPACING, IDE_FONTS } from './config.js';
 
 /**
  * Title: IdeRenderer
