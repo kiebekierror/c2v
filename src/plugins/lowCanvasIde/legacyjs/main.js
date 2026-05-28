@@ -1,7 +1,7 @@
-import IdeRenderer from ideRenderer.js;
+import IdeRenderer from ideRenderer.js';
 const canvas = document.getElementById('videoCanvas');
 const ctx = canvas.getContext('2d');
-const ide = new IdeRenderer();
+let ide; // Declare ide here, initialize after config loads
 
 // 模擬你的專案源碼內容
 const sourceFiles = {
@@ -16,6 +16,11 @@ function renderVideoTimeline(currentFrame) {
     // 清空主畫布
     ctx.fillStyle = '#111111';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (!ide) { // Ensure ide is initialized before rendering
+        console.warn("IDE Renderer not initialized yet.");
+        return;
+    }
 
     if (currentFrame < 120) {
         // --- 階段一：前 2 秒渲染自適應 IDE 畫面 ---
@@ -40,4 +45,20 @@ function renderVideoTimeline(currentFrame) {
         renderRainbowSortAnimation(currentFrame - 120);
     }
 }
+
+// Function to load config and start the main logic
+async function initIdePlugin() {
+    try {
+        const response = await fetch('./config.json');
+        const config = await response.json();
+        ide = new IdeRenderer(config);
+        // Start any further rendering or animation loops here if needed for this legacy file
+        console.log('IDE Renderer initialized with config:', config);
+    } catch (error) {
+        console.error('Failed to load IDE config:', error);
+        // Fallback or error handling
+    }
+}
+
+initIdePlugin(); // Initialize the plugin
 

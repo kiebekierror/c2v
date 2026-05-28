@@ -2,7 +2,7 @@ import { IdeRenderer } from './ideRenderer.js';
 
 const canvas = document.getElementById('videoCanvas');
 const ctx = canvas.getContext('2d');
-const ide = new IdeRenderer();
+let ide; // Declare ide here, initialize after config loads
 
 // 實時自適應畫布大小
 canvas.width = window.innerWidth;
@@ -28,6 +28,11 @@ function renderRainbowSortAnimation(f) {
 function renderVideoTimeline(currentFrame) {
     ctx.fillStyle = '#111111';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (!ide) { // Ensure ide is initialized before rendering
+        console.warn("IDE Renderer not initialized yet.");
+        return;
+    }
 
     if (currentFrame < 120) {
         let activeFile = 'index.html';
@@ -55,5 +60,19 @@ function loop() {
     requestAnimationFrame(loop);
 }
 
-loop();
+// Function to load config and start the main logic
+async function initIdePluginAndLoop() {
+    try {
+        const response = await fetch('./config.json');
+        const config = await response.json();
+        ide = new IdeRenderer(config);
+        console.log('IDE Renderer initialized with config:', config);
+        loop(); // Start the animation loop after config is loaded
+    } catch (error) {
+        console.error('Failed to load IDE config:', error);
+        // Fallback or error handling
+    }
+}
+
+initIdePluginAndLoop(); // Initialize the plugin and start the loop
 
