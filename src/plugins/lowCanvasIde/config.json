@@ -1,0 +1,92 @@
+{
+  "theme": {
+    "colors": {
+      "bg": "#282c34",
+      "gutterBg": "#21252b",
+      "headerBg": "#21252b",
+      "tabActive": "#282c34",
+      "tabInactive": "#1e2227",
+      "textDefault": "#abb2bf",
+      "textMuted": "#5c6370",
+      "border": "#181a1f",
+      "btnRed": "#ff5f56",
+      "btnYellow": "#ffbd2e",
+      "btnGreen": "#27c93f"
+    },
+    "dimensions": {
+      "padding": 20,
+      "radius": 8,
+      "headerHeight": 45,
+      "gutterWidth": 60,
+      "tabWidth": 120,
+      "windowButtonStartX": 18,
+      "windowButtonStep": 16,
+      "windowButtonRadius": 5,
+      "tabsStartX": 80,
+      "codeTopPadding": 25,
+      "codeStartXOffset": 20,
+      "lineHeight": 22,
+      "lineNumRightPadding": 15,
+      "minCodeLineHeight": 15
+    },
+    "fonts": {
+      "tabFont": "12px \"Segoe UI\", San-Francisco, sans-serif",
+      "tabFontBold": "bold 12px \"Segoe UI\", San-Francisco, sans-serif",
+      "lineNumberFont": "12px \"Courier New\", Courier, monospace",
+      "codeFont": "14px \"Courier New\", Courier, monospace"
+    }
+  },
+  "timeline": {
+    "totalFrames": 240,
+    "ideDuration": 120,
+    "switchPoints": [
+      { "start": 0, "end": 30, "file": "index.html", "index": 0 },
+      { "start": 30, "end": 60, "file": "style.css", "index": 1 },
+      { "start": 60, "end": 120, "file": "main.js", "index": 2 }
+    ],
+    "animation": {
+      "font": "20px \"Segoe UI\"",
+      "color": "#abb2bf",
+      "textTemplate": "Rainbow Sort Playing... Frame: ${f}"
+    }
+  },
+  "sourceFiles": {
+    "index.html": [
+      "<!DOCTYPE html>",
+      "<html>",
+      "<head>",
+      "  <link rel=\"stylesheet\" href=\"style.css\">",
+      "</head>",
+      "<body>",
+      "  <canvas id=\"stage\"></canvas>",
+      "  <script src=\"main.js\"></script>",
+      "</body>",
+      "</html>"
+    ],
+    "style.css": [
+      "html, body {",
+      "  margin: 0;",
+      "  padding: 0;",
+      "  background: #111;",
+      "  overflow: hidden;",
+      "}",
+      "#stage {",
+      "  width: 100vw;",
+      "  height: 100vh;",
+      "}"
+    ],
+    "main.js": [
+      "import { RainbowSort } from \"./sort.js\";",
+      "const canvas = document.getElementById(\"stage\");",
+      "const ctx = canvas.getContext(\"2d\");",
+      "",
+      "function init() {",
+      "  const data = Array.from({ length: 360 }, (_, i) => i);",
+      "  shuffle(data);",
+      "  // Execute hard work...",
+      "  RainbowSort.start(data);",
+      "}"
+    ]
+  }
+}
+
