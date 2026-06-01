@@ -1,45 +1,57 @@
+// js/DustParticleEffect.js
+// 灰塵粒子（緩慢漂浮）
+
 class DustParticleEffect extends Effect {
   constructor(params = {}) {
     super(params);
-    this.particles = [];
+
     const count = params.count || 80;
     const w = params.width || 1920;
     const h = params.height || 1080;
+
+    this.particles = [];
     for (let i = 0; i < count; i++) {
       this.particles.push({
-        x: Math.random() * w,
-        y: Math.random() * h,
-        r: Math.random() * 2 + 0.5,
-        vx: (Math.random() - 0.5) * 0.1,
-        vy: (Math.random() - 0.5) * 0.1
+        x: this.rand() * w,
+        y: this.rand() * h,
+        r: this.rand() * 2 + 0.5,
+        vx: (this.rand() - 0.5) * 0.05,
+        vy: (this.rand() - 0.5) * 0.05
       });
     }
+
+    this.w = w;
+    this.h = h;
   }
 
   update(dt) {
     super.update(dt);
-    const w = this.params.width || 1920;
-    const h = this.params.height || 1080;
+
     this.particles.forEach(p => {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      if (p.x < 0) p.x += w;
-      if (p.x > w) p.x -= w;
-      if (p.y < 0) p.y += h;
-      if (p.y > h) p.y -= h;
+
+      if (p.x < 0) p.x += this.w;
+      if (p.x > this.w) p.x -= this.w;
+      if (p.y < 0) p.y += this.h;
+      if (p.y > this.h) p.y -= this.h;
     });
   }
 
   render(ctx) {
-    const alpha = this.params.alpha || 0.4;
+    const alpha = this.getAlpha();
+    if (alpha <= 0) return;
+
     ctx.save();
-    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.globalAlpha *= alpha * 0.6;
+    ctx.fillStyle = 'white';
+
     this.particles.forEach(p => {
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.fill();
     });
+
     ctx.restore();
   }
 }
-

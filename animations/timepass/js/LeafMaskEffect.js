@@ -1,41 +1,55 @@
+// js/LeafMaskEffect.js
+// 落葉遮罩（自然遮擋 → 揭露下一幀）
+
 class LeafMaskEffect extends Effect {
   constructor(params = {}) {
     super(params);
-    this.leaves = [];
+
     const count = params.count || 25;
     const w = params.width || 1920;
     const h = params.height || 1080;
+
+    this.leaves = [];
     for (let i = 0; i < count; i++) {
       this.leaves.push({
-        x: Math.random() * w,
-        y: -Math.random() * h,
-        size: Math.random() * 40 + 20,
-        vy: Math.random() * 0.25 + 0.1,
-        vx: (Math.random() - 0.5) * 0.1,
-        rot: Math.random() * Math.PI * 2,
-        vr: (Math.random() - 0.5) * 0.002
+        x: this.rand() * w,
+        y: -this.rand() * h,
+        size: this.rand() * 40 + 20,
+        vy: this.rand() * 0.25 + 0.1,
+        vx: (this.rand() - 0.5) * 0.1,
+        rot: this.rand() * Math.PI * 2,
+        vr: (this.rand() - 0.5) * 0.002
       });
     }
+
+    this.w = w;
+    this.h = h;
   }
 
   update(dt) {
     super.update(dt);
-    const w = this.params.width || 1920;
-    const h = this.params.height || 1080;
+
     this.leaves.forEach(l => {
       l.x += l.vx * dt;
       l.y += l.vy * dt;
       l.rot += l.vr * dt;
-      if (l.y > h + 50) {
+
+      if (l.y > this.h + 50) {
         l.y = -50;
-        l.x = Math.random() * w;
+        l.x = this.rand() * this.w;
       }
     });
   }
 
   render(ctx) {
+    const alpha = this.getAlpha();
+    if (alpha <= 0) return;
+
     ctx.save();
+    ctx.globalAlpha *= alpha;
+
     ctx.fillStyle = 'rgba(200,120,40,0.9)';
+
     this.leaves.forEach(l => {
       ctx.save();
       ctx.translate(l.x, l.y);
@@ -45,6 +59,8 @@ class LeafMaskEffect extends Effect {
       ctx.fill();
       ctx.restore();
     });
+
     ctx.restore();
   }
 }
+
