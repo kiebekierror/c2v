@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Time Sleeps Beside Me – Preview & Export</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      color: #fff;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+    }
+    #container {
+      position: relative;
+      width: 100vw;
+      max-width: 1920px;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      margin-top: 16px;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000;
+    }
+    #controls {
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+    }
+    button {
+      padding: 8px 16px;
+      border: none;
+      background: #444;
+      color: #fff;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    #status {
+      margin-top: 8px;
+      font-size: 14px;
+      opacity: 0.8;
+    }
+    #downloadLink {
+      margin-top: 10px;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <h1 style="margin-top:12px;font-size:18px;">Time Sleeps Beside Me</h1>
+
+  <div id="container">
+    <canvas id="canvas" width="1920" height="1080"></canvas>
+  </div>
+
+  <div id="controls">
+    <button id="previewBtn">Preview</button>
+    <button id="exportBtn">Export Video (60fps)</button>
+  </div>
+
+  <div id="status">Loading frames…</div>
+  <a id="downloadLink" href="#" download="time-sleeps-beside-me.webm">Download Video</a>
+
+  <script src="effects.js"></script>
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+
+    const previewBtn = document.getElementById('previewBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const statusEl = document.getElementById('status');
+    const downloadLink = document.getElementById('downloadLink');
+
+    const WIDTH = 1920;
+    const HEIGHT = 1080;
+
+    // 12 張關鍵幀
+    const framePaths = [];
+    for (let i = 1; i <= 12; i++) {
+      framePaths.push(`frames/frame${String(i).padStart(3, '0')}.jpg`);
+    }
+
+    const frames = [];
+    let loadedCount = 0;
+    let assetsReady = false;
+
+    // 時間軸設定（毫秒）
+    const FPS = 60;
+    const INTRO_DURATION = 2000; // 2s
+    const OUTRO_DURATION = 2000; // 2s
+    const HOLD_DURATION = 1500;  // 每張停留
+    const TRANSITION_DURATION = 800; // 每個過渡
+
+    // 11 個過渡效果（在 effects.js 中定義 window.transitions[0..10]）
+    // transitions[i](ctx, fromImg, toImg, progress[0..1], WIDTH, HEIGHT)
+
+    // 載入圖片
+    framePaths.forEach((src, index) => {
+      const img = new Image();
+      img.src = src;
+      img.onload = () => {
+        frames[index] = img;
+        loadedCount++;
+        if (loadedCount === framePaths.length) {
+          assetsReady = true;
+          statusEl.textContent = 'Ready. Click Preview or Export.';
+        }
+      };
+      img.onerror = () => {
+        console.error('Failed to load', src);
+      };
+    });
+
+    // ====== 共用渲染邏輯：給定時間 t（毫秒），畫出對應畫面 ======
+    function renderAtTime(t, forExport = false) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, WIDTH, HEIGHT);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      const totalFrames = frames.length;
+      const totalTransitions = totalFrames - 1;
+
+      const introEnd = INTRO_DURATION;
+      const mainStart = introEnd;
+      const mainDuration =
+        totalFrames * HOLD_DURATION + totalTransitions * TRANSITION_DURATION;
+      const mainEnd = mainStart + mainDuration;
+      const outroStart = mainEnd;
+      const outroEnd = outroStart + OUTRO_DURATION;
+
+      const totalDuration = outroEnd;
+
+      if (t < 0) t = 0;
+      if (t > totalDuration) t = totalDuration;
+
+      // Intro：標題 2 秒漸入漸出
+      if (t < introEnd) {
+        const p = t / INTRO_DURATION; // 0..1
+        let alpha;
+        if (p < 0.5) {
+          alpha = p * 2; // 0 -> 1
+        } else {
+          alpha = (1 - p) * 2; // 1 -> 0
+        }
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#fff';
+        ctx.font = '72px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Time Sleeps Beside Me', WIDTH / 2, HEIGHT / 2);
+        ctx.restore();
+        return;
+      }
+
+      // Outro：最後 2 秒顯示「Thank you for watching」
+      if (t >= outroStart) {
+        const local = t - outroStart;
+        const p = local / OUTRO_DURATION;
+        let alpha;
+        if (p < 0.5) {
+          alpha = p * 2; // 0 -> 1
+        } else {
+          alpha = (1 - p) * 2; // 1 -> 0
+        }
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#fff';
+        ctx.font = '48px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Thank you for watching', WIDTH / 2, HEIGHT / 2);
+        ctx.restore();
+        return;
+      }
+
+      // Main 部分：12 張幀 + 11 個過渡
+      const mainTime = t - mainStart;
+
+      // 每一張幀的區段： [hold] + [transition]（最後一張沒有 transition）
+      let segmentStart = 0;
+      for (let i = 0; i < totalFrames; i++) {
+        const hasTransition = i < totalFrames - 1;
+        const segDuration = HOLD_DURATION + (hasTransition ? TRANSITION_DURATION : 0);
+
+        if (mainTime >= segmentStart && mainTime < segmentStart + segDuration) {
+          const local = mainTime - segmentStart;
+
+          if (local < HOLD_DURATION || !hasTransition) {
+            // 純顯示當前幀
+            drawImageCover(frames[i]);
+          } else {
+            // 過渡階段
+            const transIndex = i; // 0..10
+            const fromImg = frames[i];
+            const toImg = frames[i + 1];
+            const transTime = local - HOLD_DURATION;
+            const progress = Math.min(Math.max(transTime / TRANSITION_DURATION, 0), 1);
+
+            const effect = (window.transitions && window.transitions[transIndex])
+              ? window.transitions[transIndex]
+              : defaultCrossfade;
+
+            effect(ctx, fromImg, toImg, progress, WIDTH, HEIGHT);
+          }
+          return;
+        }
+
+        segmentStart += segDuration;
+      }
+
+      // 安全 fallback：畫最後一張
+      drawImageCover(frames[frames.length - 1]);
+    }
+
+    function drawImageCover(img) {
+      const iw = img.width;
+      const ih = img.height;
+      const ir = iw / ih;
+      const cr = WIDTH / HEIGHT;
+
+      let dw, dh, dx, dy;
+      if (ir > cr) {
+        dh = HEIGHT;
+        dw = ih * (WIDTH / HEIGHT);
+        dx = (WIDTH - dw) / 2;
+        dy = 0;
+      } else {
+        dw = WIDTH;
+        dh = iw * (HEIGHT / WIDTH);
+        dx = 0;
+        dy = (HEIGHT - dh) / 2;
+      }
+      ctx.drawImage(img, dx, dy, dw, dh);
+    }
+
+    // 預設 crossfade（如果某個 transition 沒定義）
+    function defaultCrossfade(ctx, fromImg, toImg, p, w, h) {
+      ctx.save();
+      // from
+      ctx.globalAlpha = 1 - p;
+      drawImageCover(fromImg);
+      // to
+      ctx.globalAlpha = p;
+      drawImageCover(toImg);
+      ctx.restore();
+    }
+
+    // ====== 預覽：用 requestAnimationFrame 播放整個時間軸 ======
+    let previewRunning = false;
+    function startPreview() {
+      if (!assetsReady || previewRunning) return;
+      previewRunning = true;
+      statusEl.textContent = 'Preview playing…';
+
+      const totalFrames = frames.length;
+      const totalTransitions = totalFrames - 1;
+      const introEnd = INTRO_DURATION;
+      const mainDuration =
+        totalFrames * HOLD_DURATION + totalTransitions * TRANSITION_DURATION;
+      const outroStart = introEnd + mainDuration;
+      const outroEnd = outroStart + OUTRO_DURATION;
+      const totalDuration = outroEnd;
+
+      const startTime = performance.now();
+
+      function step(now) {
+        if (!previewRunning) return;
+        const elapsed = now - startTime;
+        const t = elapsed % totalDuration;
+        renderAtTime(t);
+        requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    function stopPreview() {
+      previewRunning = false;
+      statusEl.textContent = 'Preview stopped.';
+    }
+
+    previewBtn.addEventListener('click', () => {
+      if (!assetsReady) return;
+      if (previewRunning) {
+        stopPreview();
+        previewBtn.textContent = 'Preview';
+      } else {
+        startPreview();
+        previewBtn.textContent = 'Stop Preview';
+      }
+    });
+
+    // ====== 導出：FBF 控制時間軸 + MediaRecorder 錄製 WebM ======
+    exportBtn.addEventListener('click', async () => {
+      if (!assetsReady) return;
+      if (previewRunning) {
+        stopPreview();
+        previewBtn.textContent = 'Preview';
+      }
+
+      exportBtn.disabled = true;
+      previewBtn.disabled = true;
+      downloadLink.style.display = 'none';
+      statusEl.textContent = 'Exporting video (this may take a while)…';
+
+      const stream = canvas.captureStream(FPS);
+      const chunks = [];
+      const recorder = new MediaRecorder(stream, {
+        mimeType: 'video/webm;codecs=vp9'
+      });
+
+      recorder.ondataavailable = e => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      const totalFrames = frames.length;
+      const totalTransitions = totalFrames - 1;
+      const introEnd = INTRO_DURATION;
+      const mainDuration =
+        totalFrames * HOLD_DURATION + totalTransitions * TRANSITION_DURATION;
+      const outroStart = introEnd + mainDuration;
+      const outroEnd = outroStart + OUTRO_DURATION;
+      const totalDuration = outroEnd;
+
+      const totalExportFrames = Math.ceil((totalDuration / 1000) * FPS);
+
+      const recordingPromise = new Promise(resolve => {
+        recorder.onstop = () => resolve();
+      });
+
+      recorder.start();
+
+      // FBF：用固定時間步長推進時間軸，逐幀渲染
+      const dt = 1000 / FPS;
+      let currentTime = 0;
+
+      for (let i = 0; i < totalExportFrames; i++) {
+        renderAtTime(currentTime, true);
+        currentTime += dt;
+        // 讓瀏覽器有機會把畫面送進 MediaRecorder
+        // 不用 requestAnimationFrame，而是最小延遲的 micro-yield
+        await new Promise(r => setTimeout(r, 0));
+      }
+
+      recorder.stop();
+      await recordingPromise;
+
+      const blob = new Blob(chunks, { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      downloadLink.href = url;
+      downloadLink.style.display = 'inline-block';
+      statusEl.textContent = 'Export finished. You can download the video.';
+      exportBtn.disabled = false;
+      previewBtn.disabled = false;
+    });
+  </script>
+</body>
+</html>
+

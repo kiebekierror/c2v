@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Neon PSO</title>
+<style>
+  html, body { margin:0; padding:0; background:#000; overflow:hidden; }
+  canvas { display:block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+function resize() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resize();
+window.onresize = resize;
+
+// ---------------- PSO ----------------
+const N = 800; // 高密度粒子
+const W = 0.7;
+const C1 = 1.4;
+const C2 = 1.4;
+
+const X_MIN = -5, X_MAX = 5;
+const Y_MIN = -5, Y_MAX = 5;
+
+class Particle {
+  constructor() {
+    this.x = rand(X_MIN, X_MAX);
+    this.y = rand(Y_MIN, Y_MAX);
+    this.vx = rand(-1, 1);
+    this.vy = rand(-1, 1);
+
+    this.bestX = this.x;
+    this.bestY = this.y;
+    this.bestF = f(this.x, this.y);
+  }
+
+  update(g) {
+    const r1 = Math.random(), r2 = Math.random();
+
+    this.vx = W*this.vx + C1*r1*(this.bestX - this.x) + C2*r2*(g.x - this.x);
+    this.vy = W*this.vy + C1*r1*(this.bestY - this.y) + C2*r2*(g.y - this.y);
+
+    this.x += this.vx * 0.05;
+    this.y += this.vy * 0.05;
+
+    const ff = f(this.x, this.y);
+    if (ff < this.bestF) {
+      this.bestF = ff;
+      this.bestX = this.x;
+      this.bestY = this.y;
+    }
+  }
+
+  draw(t) {
+    const p = worldToScreen(this.x, this.y);
+    const speed = Math.hypot(this.vx, this.vy);
+
+    const hue = (speed * 120 + t * 0.5) % 360;
+
+    ctx.beginPath();
+    ctx.fillStyle = `hsla(${hue}, 100%, 60%, 0.9)`;
+    ctx.arc(p.x, p.y, 2, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+// 多峰函數（畫面更有探索感）
+function f(x, y) {
+  return x*x + y*y + 3*Math.sin(3*x) + 3*Math.sin(3*y);
+}
+
+function rand(a, b) { return a + Math.random()*(b-a); }
+
+function worldToScreen(x, y) {
+  return {
+    x: (x - X_MIN) / (X_MAX - X_MIN) * canvas.width,
+    y: canvas.height - (y - Y_MIN) / (Y_MAX - Y_MIN) * canvas.height
+  };
+}
+
+// ---------------- 初始化 ----------------
+const P = [];
+for (let i=0; i<N; i++) P.push(new Particle());
+
+let g = { x:0, y:0, f:Infinity };
+let t = 0;
+
+// ---------------- 主迴圈 ----------------
+function loop() {
+  t++;
+
+  // 拖尾背景
+  ctx.fillStyle = "rgba(0,0,0,0.12)";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // 更新全域最佳
+  for (const p of P) {
+    if (p.bestF < g.f) {
+      g.f = p.bestF;
+      g.x = p.bestX;
+      g.y = p.bestY;
+    }
+  }
+
+  // 畫全域最佳亮點
+  const gb = worldToScreen(g.x, g.y);
+  const pulse = (Math.sin(t*0.1)+1)*0.5;
+  const r = 20 + pulse*10;
+  const hue = (t*2)%360;
+
+  const grad = ctx.createRadialGradient(gb.x, gb.y, 0, gb.x, gb.y, r);
+  grad.addColorStop(0, `hsla(${hue},100%,80%,1)`);
+  grad.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+
+  ctx.beginPath();
+  ctx.fillStyle = grad;
+  ctx.arc(gb.x, gb.y, r, 0, Math.PI*2);
+  ctx.fill();
+
+  // 更新 + 畫粒子
+  for (const p of P) {
+    p.update(g);
+    p.draw(t);
+  }
+
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
+
