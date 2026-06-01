@@ -1,0 +1,23 @@
+index.html
+frames/
+  frame001.jpg
+  ...
+  frame012.jpg
+js/
+  Effect.js
+  EffectManager.js
+  LightShiftEffect.js
+  DustParticleEffect.js
+  PollenEffect.js
+  LeafMaskEffect.js
+  CrackEffect.js
+  ErosionEffect.js
+  ShadowErosionEffect.js
+  BoneRevealEffect.js
+  VineGrowthEffect.js
+  MossSpreadEffect.js
+  FreezeSpreadEffect.js
+  HeatDeathEffect.js
+  timeline.js
+  main.js
+
