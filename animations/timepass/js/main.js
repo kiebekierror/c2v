@@ -15,10 +15,10 @@ const HEIGHT = 1080;
 const FPS = 60;
 const dt = 1000 / FPS;
 
-const INTRO_DURATION = 2000;
-const OUTRO_DURATION = 2000;
-const HOLD_DURATION = 1500;
-const TRANSITION_DURATION = 800;
+// const INTRO_DURATION = 2000;
+// const OUTRO_DURATION = 2000;
+// const HOLD_DURATION = 1500;
+// const TRANSITION_DURATION = 800;
 
 // 載入 12 張幀
 const framePaths = [];
